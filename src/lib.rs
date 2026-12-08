@@ -9,3 +9,4 @@ mod protocol;
 pub mod randomizer;
 pub mod render;
 pub mod resources;
+pub mod server;

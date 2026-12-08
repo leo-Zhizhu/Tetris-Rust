@@ -2,6 +2,12 @@ use std::io::{self, BufRead, Write};
 
 use crate::bot::TetrisAction;
 
+pub(crate) fn valid_username(username: &str) -> bool {
+    !username.is_empty()
+        && username.len() <= 32
+        && username.bytes().all(|byte| byte.is_ascii_graphic())
+}
+
 pub(crate) fn invalid_message() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid server message")
 }

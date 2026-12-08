@@ -5,7 +5,9 @@ use std::{
 
 use crate::{
     bot::MultiPlayerBot,
-    protocol::{invalid_message, parse_action, parse_game_start, read_line, write_line},
+    protocol::{
+        invalid_message, parse_action, parse_game_start, read_line, valid_username, write_line,
+    },
 };
 
 pub type Leaderboard = Vec<String>;
@@ -28,10 +30,7 @@ pub struct GameConnection {
 }
 
 fn check_username(username: &str) -> io::Result<()> {
-    if username.is_empty()
-        || username.len() > 32
-        || !username.bytes().all(|byte| byte.is_ascii_graphic())
-    {
+    if !valid_username(username) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "invalid username",
