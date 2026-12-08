@@ -55,43 +55,89 @@ pub trait MultiPlayerBot {
     fn update_with(&mut self, p_actions: &[TetrisAction]);
 }
 
-pub struct BadBot;
+pub trait BotStrategy {
+    fn new(resources: &Resources) -> Self;
 
-impl MultiPlayerBot for BadBot {
-    fn new(_: &Path) -> Self {
-        Self
-    }
-    fn get_move(&self) -> TetrisAction {
-        TetrisAction::H
-    }
-    fn update_with(&mut self, _: &[TetrisAction]) {}
+    fn choose_move(&self, game: &Game, opponent: Option<&Game>) -> TetrisAction;
+
+    fn observe_move(&mut self, _action: TetrisAction, _game: &Game) {}
 }
 
-pub struct GoodBot {
+pub struct MatchBot<S> {
+    strategy: S,
     game: MultiplayerGame,
     player: usize,
 }
 
-impl GoodBot {
+impl<S: BotStrategy> MatchBot<S> {
     pub fn for_player(config: &Path, player: usize) -> Self {
+        Self::start(config, player, None)
+    }
+
+    pub fn for_seeded_player(config: &Path, player: usize, seed: [u8; 16]) -> Self {
+        Self::start(config, player, Some(seed))
+    }
+
+    fn start(config: &Path, player: usize, seed: Option<[u8; 16]>) -> Self {
+        assert!(player < 2);
+        let mut resources = Resources::load(config);
+        if let Some(seed) = seed {
+            resources.config.random_seed = seed;
+        }
         Self {
-            game: MultiplayerGame::new(std::array::from_fn(|_| Resources::load(config))),
+            strategy: S::new(&resources),
+            game: MultiplayerGame::new([resources.clone(), resources]),
             player,
         }
     }
 }
 
-impl MultiPlayerBot for GoodBot {
+impl<S: BotStrategy> MultiPlayerBot for MatchBot<S> {
     fn new(config: &Path) -> Self {
         Self::for_player(config, 0)
     }
 
     fn get_move(&self) -> TetrisAction {
-        let player = &self.game.games()[self.player];
-        let Some(piece) = player.active() else {
+        let games = self.game.games();
+        self.strategy
+            .choose_move(&games[self.player], Some(&games[1 - self.player]))
+    }
+
+    fn update_with(&mut self, actions: &[TetrisAction]) {
+        assert_eq!(actions.len(), 2);
+        self.game.step([actions[0].into(), actions[1].into()]);
+        self.strategy
+            .observe_move(actions[self.player], &self.game.games()[self.player]);
+    }
+}
+
+pub type HardDropBot = MatchBot<HardDrop>;
+pub type GreedyDropBot = MatchBot<GreedyDrop>;
+
+pub struct HardDrop;
+
+impl BotStrategy for HardDrop {
+    fn new(_: &Resources) -> Self {
+        Self
+    }
+
+    fn choose_move(&self, _: &Game, _: Option<&Game>) -> TetrisAction {
+        TetrisAction::H
+    }
+}
+
+pub struct GreedyDrop;
+
+impl BotStrategy for GreedyDrop {
+    fn new(_: &Resources) -> Self {
+        Self
+    }
+
+    fn choose_move(&self, game: &Game, _: Option<&Game>) -> TetrisAction {
+        let Some(piece) = game.active() else {
             return TetrisAction::E;
         };
-        let board = player.dead();
+        let board = game.dead();
         let drop_score = |mut candidate: ActivePiece| {
             candidate.hard_drop(board);
             locked_score(&candidate, board).unwrap_or(i32::MAX)
@@ -111,46 +157,60 @@ impl MultiPlayerBot for GoodBot {
         }
         action
     }
-
-    fn update_with(&mut self, p_actions: &[TetrisAction]) {
-        let &[p1, p2] = p_actions else {
-            panic!("expected two player actions");
-        };
-        self.game.step([p1.into(), p2.into()]);
-    }
 }
 
-pub struct SimpleBot {
+pub struct PathSearchBot {
     game: Game,
-    simulation: SimulationControl,
-    actions: RefCell<VecDeque<TetrisAction>>,
+    strategy: PathSearch,
 }
 
-impl SimpleBot {
+impl PathSearchBot {
     pub fn game(&self) -> &Game {
         &self.game
     }
 }
 
-impl SinglePlayerBot for SimpleBot {
+impl SinglePlayerBot for PathSearchBot {
     fn new(config: &Path) -> Self {
-        let resources = Arc::new(Resources::load(config));
+        let resources = Resources::load(config);
         Self {
-            game: Game::new(Resources::load(config)),
-            simulation: SimulationControl::new(resources),
-            actions: RefCell::new(VecDeque::new()),
+            strategy: PathSearch::new(&resources),
+            game: Game::new(resources),
         }
     }
 
     fn get_move(&self) -> TetrisAction {
-        let Some(piece) = self.game.active() else {
+        self.strategy.choose_move(&self.game, None)
+    }
+
+    fn update_with(&mut self, action: TetrisAction) {
+        self.game.step(action.into());
+        self.strategy.observe_move(action, &self.game);
+    }
+}
+
+pub struct PathSearch {
+    simulation: SimulationControl,
+    actions: RefCell<VecDeque<TetrisAction>>,
+}
+
+impl BotStrategy for PathSearch {
+    fn new(resources: &Resources) -> Self {
+        Self {
+            simulation: SimulationControl::new(Arc::new(resources.clone())),
+            actions: RefCell::new(VecDeque::new()),
+        }
+    }
+
+    fn choose_move(&self, game: &Game, _: Option<&Game>) -> TetrisAction {
+        let Some(piece) = game.active() else {
             return TetrisAction::E;
         };
 
         let mut actions = self.actions.borrow_mut();
         if actions.is_empty() {
             let context = Arc::new(SearchContext {
-                board: self.game.dead().clone(),
+                board: game.dead().clone(),
                 piece: piece.clone(),
             });
             *actions = match self.simulation.search(context) {
@@ -161,10 +221,9 @@ impl SinglePlayerBot for SimpleBot {
         actions[0]
     }
 
-    fn update_with(&mut self, action: TetrisAction) {
-        self.game.step(action.into());
+    fn observe_move(&mut self, action: TetrisAction, game: &Game) {
         let actions = self.actions.get_mut();
-        if actions.pop_front() != Some(action) || self.game.is_over() {
+        if actions.pop_front() != Some(action) || game.is_over() {
             actions.clear();
         }
     }

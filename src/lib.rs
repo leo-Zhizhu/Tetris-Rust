@@ -1,9 +1,11 @@
 pub mod bot;
+pub mod client;
 pub mod dead_piece;
 pub mod game;
 pub mod input;
 pub mod multiplayer;
 pub mod piece;
+mod protocol;
 pub mod randomizer;
 pub mod render;
 pub mod resources;

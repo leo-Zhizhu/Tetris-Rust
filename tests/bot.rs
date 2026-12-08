@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use p5_tetris::{
-    bot::{SimpleBot, SinglePlayerBot, TetrisAction},
+    bot::{PathSearchBot, SinglePlayerBot, TetrisAction},
     game::Game,
     render,
     resources::Resources,
@@ -10,7 +10,7 @@ use p5_tetris::{
 #[test]
 fn single_player_clears_40_lines() {
     let mut game = Game::new(Resources::load(Path::new("resources")));
-    let mut bot = SimpleBot::new(Path::new("resources"));
+    let mut bot = PathSearchBot::new(Path::new("resources"));
 
     for _ in 0..20_000 {
         if game.is_over() || game.lines_cleared() >= 40 {
@@ -26,8 +26,8 @@ fn single_player_clears_40_lines() {
 #[test]
 fn bot_updates_follow_inputs() {
     let mut game = Game::new(Resources::load(Path::new("resources")));
-    let mut bot = SimpleBot::new(Path::new("resources"));
-    let mut fresh_bot = SimpleBot::new(Path::new("resources"));
+    let mut bot = PathSearchBot::new(Path::new("resources"));
+    let mut fresh_bot = PathSearchBot::new(Path::new("resources"));
 
     bot.get_move();
     let inputs = [

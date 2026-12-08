@@ -2,8 +2,8 @@ use std::path::PathBuf;
 
 use p5_tetris::bot::{MultiPlayerBot, SinglePlayerBot};
 
-pub type MySinglePlayerBot = p5_tetris::bot::SimpleBot;
-pub type MyMultiPlayerBot = p5_tetris::bot::GoodBot;
+pub type MySinglePlayerBot = p5_tetris::bot::PathSearchBot;
+pub type MyMultiPlayerBot = p5_tetris::bot::GreedyDropBot;
 
 #[test]
 fn create_bot_and_get_any_action_test() {

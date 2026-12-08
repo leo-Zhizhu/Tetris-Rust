@@ -2,6 +2,7 @@
 name = "p5_tetris"
 version = "0.1.0"
 edition = "2024"
+default-run = "p5_tetris"
 
 [dependencies]
 rand = "=0.10.3"

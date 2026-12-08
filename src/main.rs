@@ -7,7 +7,7 @@ use std::{
 };
 
 use p5_tetris::{
-    bot::{BadBot, GoodBot, MultiPlayerBot},
+    bot::{GreedyDropBot, HardDropBot, MultiPlayerBot},
     game::Game,
     input::{self, Action, CliOptions},
     multiplayer::MultiplayerGame,
@@ -23,9 +23,9 @@ fn read_actions(path: &Path) -> Result<Vec<Action>, &'static str> {
 
 fn make_bot(name: &str, config: &Path, player: usize) -> Result<Box<dyn MultiPlayerBot>, String> {
     if name == "good-bot" {
-        Ok(Box::new(GoodBot::for_player(config, player)))
+        Ok(Box::new(GreedyDropBot::for_player(config, player)))
     } else if name == "bad-bot" {
-        Ok(Box::new(BadBot::new(config)))
+        Ok(Box::new(HardDropBot::new(config)))
     } else {
         Err("invalid input".into())
     }

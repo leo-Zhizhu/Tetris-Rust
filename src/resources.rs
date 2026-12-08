@@ -4,7 +4,7 @@ use serde::Deserialize;
 
 use crate::piece::{PieceDefinition, PieceKind, Point};
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 pub struct GameConfig {
     pub width: usize,
     pub height: usize,
@@ -29,6 +29,7 @@ impl GameConfig {
     }
 }
 
+#[derive(Clone)]
 pub struct Resources {
     pub config: GameConfig,
     pieces: Vec<PieceDefinition>,

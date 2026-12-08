@@ -1,0 +1,58 @@
+use std::io::{self, BufRead, Write};
+
+use crate::bot::TetrisAction;
+
+pub(crate) fn invalid_message() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "invalid server message")
+}
+
+pub(crate) fn read_line(reader: &mut impl BufRead) -> io::Result<String> {
+    let mut line = String::new();
+    if reader.read_line(&mut line)? == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "server disconnected",
+        ));
+    }
+    if !line.is_ascii() || !line.ends_with('\n') {
+        return Err(invalid_message());
+    }
+    line.pop();
+    Ok(line)
+}
+
+pub(crate) fn write_line(writer: &mut impl Write, line: &str) -> io::Result<()> {
+    writer.write_all(format!("{line}\n").as_bytes())
+}
+
+pub(crate) fn parse_game_start(line: &str) -> io::Result<(usize, [u8; 16])> {
+    let mut fields = line.split_ascii_whitespace();
+    if fields.next() != Some("GAME_START") {
+        return Err(invalid_message());
+    }
+    let player = match fields.next() {
+        Some("0") => 0,
+        Some("1") => 1,
+        _ => return Err(invalid_message()),
+    };
+    let seed = fields.next().ok_or_else(invalid_message)?;
+    let seed = seed.parse::<u128>().map_err(|_| invalid_message())?;
+    if fields.next().is_some() {
+        return Err(invalid_message());
+    }
+    // The README shows a decimal seed. Use its 16 little-endian bytes.
+    Ok((player, seed.to_le_bytes()))
+}
+
+pub(crate) fn parse_action(field: Option<&str>) -> io::Result<TetrisAction> {
+    match field {
+        Some("C") => Ok(TetrisAction::C),
+        Some("W") => Ok(TetrisAction::W),
+        Some("L") => Ok(TetrisAction::L),
+        Some("R") => Ok(TetrisAction::R),
+        Some("D") => Ok(TetrisAction::D),
+        Some("H") => Ok(TetrisAction::H),
+        Some("E") => Ok(TetrisAction::E),
+        _ => Err(invalid_message()),
+    }
+}
