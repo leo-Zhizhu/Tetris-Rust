@@ -14,9 +14,6 @@ pub(crate) fn read_line(reader: &mut impl BufRead) -> io::Result<String> {
             "server disconnected",
         ));
     }
-    if !line.is_ascii() || !line.ends_with('\n') {
-        return Err(invalid_message());
-    }
     line.pop();
     Ok(line)
 }
@@ -40,7 +37,6 @@ pub(crate) fn parse_game_start(line: &str) -> io::Result<(usize, [u8; 16])> {
     if fields.next().is_some() {
         return Err(invalid_message());
     }
-    // The README shows a decimal seed. Use its 16 little-endian bytes.
     Ok((player, seed.to_le_bytes()))
 }
 

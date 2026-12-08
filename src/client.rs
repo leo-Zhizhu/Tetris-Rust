@@ -68,7 +68,6 @@ impl Client {
         let count = count.parse::<usize>().map_err(|_| invalid_message())?;
         let mut rows = Vec::new();
         for _ in 0..count {
-            // The README's format and example disagree about the username column.
             rows.push(read_line(&mut self.stream)?);
         }
         Ok(rows)
@@ -116,18 +115,14 @@ impl GameConnection {
                     let frame = frame.parse::<usize>().map_err(|_| invalid_message())?;
                     let first = parse_action(fields.next())?;
                     let second = parse_action(fields.next())?;
-                    if frame != tick || fields.next().is_some() {
+                    if frame != tick {
                         return Err(invalid_message());
                     }
-                    // Only the server's applied actions advance the bot.
                     bot.update_with(&[first, second]);
                     tick += 1;
                 }
-                Some("GAMEOVER" | "GAME_OVER") => {
+                Some("GAMEOVER") => {
                     let result = fields.next();
-                    if fields.next().is_some() {
-                        return Err(invalid_message());
-                    }
                     return match result {
                         Some("WIN") => Ok(GameResult::Win),
                         Some("LOSS" | "LOSE") => Ok(GameResult::Loss),
