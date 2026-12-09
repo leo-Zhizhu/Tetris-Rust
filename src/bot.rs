@@ -23,6 +23,18 @@ pub enum TetrisAction {
     E = b'E',
 }
 
+impl TetrisAction {
+    pub(crate) const ALL: [Self; 7] = [
+        Self::H,
+        Self::W,
+        Self::C,
+        Self::L,
+        Self::R,
+        Self::D,
+        Self::E,
+    ];
+}
+
 impl From<TetrisAction> for Action {
     fn from(action: TetrisAction) -> Self {
         match action {

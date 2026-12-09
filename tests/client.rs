@@ -1,5 +1,5 @@
 use std::{
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader, ErrorKind, Write},
     net::{TcpListener, TcpStream},
     path::Path,
     thread,
@@ -7,7 +7,7 @@ use std::{
 };
 
 use p5_tetris::{
-    bot::{BotStrategy, MatchBot, TetrisAction},
+    bot::{BotStrategy, HardDropBot, MatchBot, MultiPlayerBot, TetrisAction},
     client::{Client, GameResult},
     game::Game,
     piece::PieceKind,
@@ -41,7 +41,12 @@ fn register_and_read_leaderboard() {
         expect_line(&mut stream, "LEADERBOARD\n");
         stream
             .get_mut()
-            .write_all(b"LEADERBOARD 2\n1 test-bot 1000 0 0 0\n2 900 0 1 0\n")
+            .write_all(b"LEADERBOARD 2\n1 1000 0 0 0\n2 900 0 1 0\n")
+            .unwrap();
+        expect_line(&mut stream, "LEADERBOARD\n");
+        stream
+            .get_mut()
+            .write_all(b"LEADERBOARD 1\n1 test-bot 1000 0 0 0\n")
             .unwrap();
     });
 
@@ -50,7 +55,11 @@ fn register_and_read_leaderboard() {
     assert!(client.register("test-bot").is_err());
     assert_eq!(
         client.leaderboard().unwrap(),
-        ["1 test-bot 1000 0 0 0", "2 900 0 1 0"]
+        ["1 1000 0 0 0", "2 900 0 1 0"]
+    );
+    assert_eq!(
+        client.leaderboard().unwrap_err().kind(),
+        ErrorKind::InvalidData
     );
     server.join().unwrap();
 }
@@ -109,4 +118,34 @@ fn match_uses_server_seed_and_applied_actions() {
     );
     assert_eq!(game.play(bot).unwrap(), GameResult::Win);
     server.join().unwrap();
+}
+
+#[test]
+fn match_accepts_only_the_canonical_loss_message() {
+    for (message, expected) in [
+        ("GAMEOVER LOSS\n", Ok(GameResult::Loss)),
+        ("GAMEOVER LOSE\n", Err(ErrorKind::InvalidData)),
+        ("GAME_OVER LOSS\n", Err(ErrorKind::InvalidData)),
+        ("GAMEOVER LOSS extra\n", Err(ErrorKind::InvalidData)),
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let server = thread::spawn(move || {
+            let mut stream = accept(listener);
+            expect_line(&mut stream, "MATCHMAKE test-bot\n");
+            stream
+                .get_mut()
+                .write_all(b"QUEUING\nGAME_START 0 420\n")
+                .unwrap();
+            expect_line(&mut stream, "INPUT H\n");
+            stream.get_mut().write_all(message.as_bytes()).unwrap();
+        });
+        let game = Client::connect(&address)
+            .unwrap()
+            .matchmake("test-bot")
+            .unwrap();
+        let outcome = game.play(HardDropBot::new(Path::new("resources")));
+        assert_eq!(outcome.map_err(|error| error.kind()), expected);
+        server.join().unwrap();
+    }
 }

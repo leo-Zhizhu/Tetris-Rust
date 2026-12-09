@@ -22,7 +22,7 @@ use super::{
 use crate::{
     bot::TetrisAction,
     game::resources::Resources,
-    network::messages::{self, LobbyCommand},
+    network::messages::{self, ERR, LobbyCommand, OK, QUEUING},
 };
 
 #[derive(Default)]
@@ -178,7 +178,7 @@ async fn game(
         return;
     }
     for (player, peer) in peers.iter().enumerate() {
-        peer.send(Output::Finish(outcome.message(player).into()));
+        peer.send(Output::Finish(outcome.message(player)));
     }
 }
 
@@ -250,10 +250,10 @@ pub async fn run_async(
                             {
                                 board.insert(name.to_owned(), Record::new());
                                 if save(&path, &board).await.is_ok() {
-                                    "OK\n".into()
+                                    format!("{OK}\n")
                                 } else {
                                     board.remove(name);
-                                    "ERR\n".into()
+                                    format!("{ERR}\n")
                                 }
                             }
                             Some(LobbyCommand::Leaderboard) => leaderboard::response(&board),
@@ -263,9 +263,9 @@ pub async fn run_async(
                                     && busy.insert(name.to_owned()) =>
                             {
                                 waiting.push_back((id, name.to_owned()));
-                                "QUEUING\n".into()
+                                format!("{QUEUING}\n")
                             }
-                            _ => "ERR\n".into(),
+                            _ => format!("{ERR}\n"),
                         };
                         peer.line(response);
                     }

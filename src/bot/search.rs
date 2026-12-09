@@ -3,15 +3,7 @@ use std::collections::{HashMap, HashSet};
 use super::{TetrisAction, locked_score};
 use crate::game::{board::DeadPiece, piece::ActivePiece, resources::GameConfig, step_piece};
 
-pub const ACTIONS: [TetrisAction; 7] = [
-    TetrisAction::H,
-    TetrisAction::W,
-    TetrisAction::C,
-    TetrisAction::L,
-    TetrisAction::R,
-    TetrisAction::D,
-    TetrisAction::E,
-];
+pub const ACTIONS: [TetrisAction; 7] = TetrisAction::ALL;
 
 pub struct SearchContext {
     pub board: DeadPiece,

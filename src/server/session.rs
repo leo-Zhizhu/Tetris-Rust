@@ -81,7 +81,7 @@ impl Session {
 
     pub fn finish(&mut self, outcome: Outcome) -> io::Result<()> {
         for player in 0..2 {
-            self.send(player, outcome.message(player));
+            self.send(player, &outcome.message(player));
         }
 
         // Deliver the result before closing. The client may send one last

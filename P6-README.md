@@ -125,12 +125,12 @@ Here is an example of an interaction. (`>`: client, `<`: server):
 > REGISTER tetris-bot-101
 < ERR
 > LEADERBOARD
-< LEADERBOARD 2
-< 1 a-good-tetris-bot 99999999 99999999999999999 0 0
-< 2 tetris-bot-101 1000 0 0 0
-< 3 a-bad-tetris-bot 100 0 99999999999999999 0
+< LEADERBOARD 3
+< 1 1600 20 0 0
+< 2 1000 0 0 0
+< 3 400 0 20 0
 > MATCHMAKE tetris-bot-101
-WIP
+< QUEUING
 ```
 
 #### Matchmaking
@@ -199,12 +199,12 @@ follow the loop:
 1. After receiving `GAME_START <id> <seed>`, the bot uses the id to index its move
    and also applies the game seed to its rng for move exploration/heuristics.
 2. Calls `get_move()` on its bot and sends it as `INPUT`
-3. Each time the bot receives a `FRAME <id> <p0_action> <p1_action>`, the bot calls
+3. Each time the bot receives a `FRAME <tick> <p0-action> <p1-action>`, the bot calls
    `update_with` with the two actions. Then the bot (presumably thinks hard) and
    calls `get_move()` and sends its next move with `INPUT`.
-4. Stops when it receives `GAMEOVER`.
+4. Stops when it receives `GAMEOVER WIN`, `GAMEOVER LOSS`, or `GAMEOVER DRAW`.
 
-The client should send at most one `INPUT` per `START` or `FRAME` it receives.
+The client should send at most one `INPUT` per `GAME_START` or `FRAME` it receives.
 If the client sends multiple `INPUT` before a tick, only the first will be applied.
 
 Both bot's seeds are the same. The client is paced by the `FRAME` messages. It
@@ -226,9 +226,9 @@ For each player, the server keeps an input slot which holds at most one action.
   2. Empty the slots.
   3. Apply the two actions to the game and advances one tick.
   4. Send each player `FRAME` with the applied action.
-  5. If a player topped out, end the game and send `GAME_OVER` with the corresponding
-     winner or loser. If both players top out on the same draw or the tick
-     reaches the max time limit, it is a draw.
+  5. When the game ends, send each player `GAMEOVER WIN`, `GAMEOVER LOSS`, or
+     `GAMEOVER DRAW` as appropriate. If both players top out on the same tick
+     or the game reaches the tick limit, it is a draw.
   6. Update the leaderboard.
 
 The server never waits for a client before ticking. A slow bot or a slow network should

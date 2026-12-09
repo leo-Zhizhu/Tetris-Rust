@@ -12,7 +12,7 @@ use mio::{Events, Interest, Poll, Token, Waker, net::TcpListener};
 
 use crate::{
     game::resources::Resources,
-    network::messages::{LobbyCommand, parse_lobby_command},
+    network::messages::{ERR, LobbyCommand, OK, QUEUING, parse_lobby_command},
 };
 
 use super::{
@@ -50,9 +50,9 @@ impl Lobby {
         let reply = match parse_lobby_command(line) {
             Some(LobbyCommand::Register(name)) => {
                 if leaderboard::register(&mut self.board, &self.leaderboard_path, name).is_ok() {
-                    "OK\n"
+                    OK
                 } else {
-                    "ERR\n"
+                    ERR
                 }
             }
             Some(LobbyCommand::Leaderboard) => {
@@ -66,11 +66,12 @@ impl Lobby {
             {
                 peer.queued_name = Some(name.to_owned());
                 self.waiting.push_back(token);
-                "QUEUING\n"
+                QUEUING
             }
-            _ => "ERR\n",
+            _ => ERR,
         };
         peer.connection.queue(reply);
+        peer.connection.queue("\n");
     }
 
     fn finish_match(&mut self, completed: Completed) {

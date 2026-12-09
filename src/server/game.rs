@@ -3,6 +3,7 @@ use std::time::Duration;
 use crate::{
     bot::TetrisAction,
     game::{multiplayer::MultiplayerGame, resources::Resources},
+    network::messages::{GameResult, frame_line, game_start_line},
 };
 
 pub(super) const TICK_INTERVAL: Duration = Duration::from_nanos(16_666_667);
@@ -14,12 +15,13 @@ pub(super) enum Outcome {
 }
 
 impl Outcome {
-    pub fn message(self, player: usize) -> &'static str {
+    pub fn message(self, player: usize) -> String {
         match self {
-            Self::Winner(winner) if winner == player => "GAMEOVER WIN\n",
-            Self::Winner(_) => "GAMEOVER LOSS\n",
-            Self::Draw => "GAMEOVER DRAW\n",
+            Self::Winner(winner) if winner == player => GameResult::Win,
+            Self::Winner(_) => GameResult::Loss,
+            Self::Draw => GameResult::Draw,
         }
+        .game_over_line()
     }
 }
 
@@ -52,16 +54,14 @@ impl Match {
     }
 
     pub fn start_message(&self, player: usize) -> String {
-        format!("GAME_START {player} {}\n", self.seed)
+        game_start_line(player, self.seed)
     }
 
     pub fn step(&mut self, actions: [TetrisAction; 2]) -> (String, Option<Outcome>) {
         self.game.step([actions[0].into(), actions[1].into()]);
-        let first = actions[0] as u8 as char;
-        let second = actions[1] as u8 as char;
-        self.trace[0].push(first);
-        self.trace[1].push(second);
-        let frame = format!("FRAME {} {first} {second}\n", self.tick);
+        self.trace[0].push(actions[0] as u8 as char);
+        self.trace[1].push(actions[1] as u8 as char);
+        let frame = frame_line(self.tick, actions);
         self.tick += 1;
         let outcome = if self.tick == self.max_ticks {
             Some(Outcome::Draw)

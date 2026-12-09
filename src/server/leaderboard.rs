@@ -2,6 +2,8 @@ use std::{collections::HashMap, fs, io, path::Path};
 
 use serde::{Deserialize, Serialize};
 
+use crate::network::messages::{leaderboard_header, leaderboard_row};
+
 use super::game::Outcome;
 
 #[derive(Serialize, Deserialize)]
@@ -75,15 +77,14 @@ pub(super) fn record_result(board: &mut Leaderboard, names: &[String; 2], outcom
 pub(super) fn response(board: &Leaderboard) -> String {
     let mut entries: Vec<_> = board.iter().collect();
     entries.sort_by(|(a_name, a), (b_name, b)| b.elo.cmp(&a.elo).then(a_name.cmp(b_name)));
-    let mut message = format!("LEADERBOARD {}\n", entries.len());
+    let mut message = leaderboard_header(entries.len());
     for (index, (_, record)) in entries.iter().enumerate() {
-        message.push_str(&format!(
-            "{} {} {} {} {}\n",
+        message.push_str(&leaderboard_row(
             index + 1,
             record.elo,
             record.wins,
             record.losses,
-            record.draws
+            record.draws,
         ));
     }
     message

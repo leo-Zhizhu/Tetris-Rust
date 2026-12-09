@@ -1,9 +1,6 @@
 use std::{env, io, path::Path, process};
 
-use p5_tetris::{
-    bot::GreedyDropBot,
-    network::client::{Client, GameResult},
-};
+use p5_tetris::{bot::GreedyDropBot, network::client::Client};
 
 fn invalid_args() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, "invalid arguments")
@@ -45,11 +42,7 @@ fn run() -> io::Result<()> {
             let game = Client::connect(&server)?.matchmake(&username)?;
             let bot =
                 GreedyDropBot::for_seeded_player(Path::new(&resources), game.player(), game.seed());
-            match game.play(bot)? {
-                GameResult::Win => println!("WIN"),
-                GameResult::Loss => println!("LOSS"),
-                GameResult::Draw => println!("DRAW"),
-            }
+            println!("{}", game.play(bot)?.as_str());
         }
         _ => return Err(invalid_args()),
     }
