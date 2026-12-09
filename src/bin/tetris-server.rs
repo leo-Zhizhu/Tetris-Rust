@@ -1,12 +1,15 @@
 use std::{env, io, net::SocketAddr, path::PathBuf, process};
 
-use p5_tetris::{resources::Resources, server::run_threads};
+use p5_tetris::{resources::Resources, server};
 
 fn invalid_args() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, "invalid arguments")
 }
 
 fn run() -> io::Result<()> {
+    if env::args().nth(1).as_deref() == Some("--session-worker") {
+        return server::run_worker();
+    }
     let mut port = None;
     let mut resources = None;
     let mut mode = None;
@@ -24,12 +27,28 @@ fn run() -> io::Result<()> {
             _ => return Err(invalid_args()),
         }
     }
-    if mode.as_deref() != Some("threads") || max_ticks == 0 {
+    if max_ticks == 0 {
         return Err(invalid_args());
     }
     let address = SocketAddr::from(([0, 0, 0, 0], port.ok_or_else(invalid_args)?));
-    let resources = Resources::load(&resources.ok_or_else(invalid_args)?);
-    run_threads(address, resources, trace_dir, max_ticks)
+    let resource_dir = resources.ok_or_else(invalid_args)?;
+    match mode.as_deref() {
+        Some("threads") => server::run_threads(
+            address,
+            Resources::load(&resource_dir),
+            trace_dir,
+            max_ticks,
+        ),
+        Some("multi-process") => server::run_processes(address, resource_dir, trace_dir, max_ticks),
+        Some("async") => {
+            let resources = Resources::load(&resource_dir);
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(server::run_async(address, resources, trace_dir, max_ticks))
+        }
+        _ => Err(invalid_args()),
+    }
 }
 
 fn main() {

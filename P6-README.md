@@ -10,17 +10,17 @@ TBD:
 
 In project 5, we built a Tetris simulator, a bot, and a harness that pits two
 bots aginst each other inside a single process. In project 6, we will extend
-upon project 5 to build a Tetris server that allows bots running on different 
+upon project 5 to build a Tetris server that allows bots running on different
 machines to play each other over the network!
 
 At a high level, you will implement three programs:
 
 1. `tetris-client`: a thin wrapper around the tetris bot which registers with a
-    server, requests to play a game with another bot, and then plays the game
-    for real over the network!
+   server, requests to play a game with another bot, and then plays the game
+   for real over the network!
 2. `tetris-server`: a server which keeps track of registered bots (and their win/loss/
-    tie/elo), matchmakes waiting bots against each other, runs every game session,
-    and keeps a leaderboard.
+   tie/elo), matchmakes waiting bots against each other, runs every game session,
+   and keeps a leaderboard.
 3. `load-generator`: a load generator for part 5.
 
 The `tetris-server` will be implemented 3 times with different concurrency paradigms:
@@ -39,7 +39,7 @@ you can work on optimizing your multiplayer bot!
 
 ### Simplifying the multiplayer
 
-Real multiplayer games spend an enormous amount of effort hiding network lag. 
+Real multiplayer games spend an enormous amount of effort hiding network lag.
 For example, think about how we might stick to a server tick rate of 60Hz if we
 also had to account for network lag, dropped packets... Thus, real games might
 predict inputs, roll game state back upon an incorrect prediction, interpolate
@@ -64,7 +64,7 @@ Thus, our model is deliberately simple:
 This means that bots on a slow connection are doomed: they will often have their
 moves land a tick or two late, or have an `E` applied when it was still thinking.
 That is fine. We will also assume that all bots are honest: nobody impersonates
-another user, sends inputs using a bot other than the one they registered, or 
+another user, sends inputs using a bot other than the one they registered, or
 tries to cheat the server.
 
 ### Submission Logistics
@@ -80,6 +80,12 @@ You must also submit a final report. The expected contents of the report are men
 Unlike the previous problem sets, there is no check in. All parts are
 due on Dec 10.
 
+### AI Policy
+
+As a reminder, you must not use LLMs to generate any part of your submission, including code, comments, or writing in your design doc. Asking an LLM how to implement something and using that as inspiration violates this policy.
+
+We discourage, but begrudgingly allow the use of LLMs for seeking out documentation or descriptions of high level concepts. Though, please seek official docs or reach out to a TA through OH or Ed first!
+
 ## Understanding the protocol
 
 All clients and servers must understand and speak the protocol described in this
@@ -88,8 +94,8 @@ server.
 
 ### Transport and message protocol
 
-- All communication happens over TCP. 
-- Every message is a single line of ASCII text terminated with a `\n` character. 
+- All communication happens over TCP.
+- Every message is a single line of ASCII text terminated with a `\n` character.
 - Fields within a message are separated by a single space.
 - A username is 1 to 32 ASCII characters.
 - An action is a single character, one of `C W L R D H E` which mean the same as
@@ -99,7 +105,7 @@ server.
 
 `REGISTER <username>`
 
-- Registers your bot. 
+- Registers your bot.
 - If successful, the server should reply `OK`
 - If the username is invalid or already registered, the server should return `ERR`
 - Registered bots start with an elo of 1000 and 0 wins, losses and ties.
@@ -126,8 +132,8 @@ Here is an example of an interaction. (`>`: client, `<`: server):
 < ERR
 > LEADERBOARD
 < LEADERBOARD 2
-< 1 a-good-tetris-bot 99999999 99999999999999999 0 0 
-< 2 tetris-bot-101 1000 0 0 0 
+< 1 a-good-tetris-bot 99999999 99999999999999999 0 0
+< 2 tetris-bot-101 1000 0 0 0
 < 3 a-bad-tetris-bot 100 0 99999999999999999 0
 > MATCHMAKE tetris-bot-101
 WIP
@@ -137,8 +143,8 @@ WIP
 
 The server should pair bots from the matchmaking queue. You are free to implement
 the matchmaking however you wish, but there will be metrics related to matchmaking
-which will be detailed in part 6. You will be required to implement an elo 
-system for bots which is detailed later. For early debugging, feel free to 
+which will be detailed in part 6. You will be required to implement an elo
+system for bots which is detailed later. For early debugging, feel free to
 implement the matchmaking as simply as you can (for example it could be FIFO).
 
 #### Starting a game
@@ -148,7 +154,7 @@ As soon as two bots are matched, a game session starts. Here is an example:
 ```
 > MATCHMAKE tetris-bot-101 | > MATCHMAKE tetris-bot-102
 < QUEUING                  | < QUEUING
-(some time elapses...)     
+(some time elapses...)
 < GAME_START 0 <seed>      | < GAME_START 1 <seed>
 ```
 
@@ -169,8 +175,8 @@ too long to make its actions.
 
 ```
 > MATCHMAKE tetris-bot-101
-< QUEUING                 
-(some time elapses...)     
+< QUEUING
+(some time elapses...)
 < GAME_START 0 420
 > INPUT L
 < FRAME 0 L H
@@ -209,7 +215,7 @@ If the client sends multiple `INPUT` before a tick, only the first will be appli
 
 Both bot's seeds are the same. The client is paced by the `FRAME` messages. It
 might be cool to measure the network latency on the client end and use that as
-a time limit for how long the bot should be exploring moves. Call this 
+a time limit for how long the bot should be exploring moves. Call this
 just-in-time exploration!
 
 ### Server Loop
@@ -231,8 +237,8 @@ For each player, the server keeps an input slot which holds at most one action.
      reaches the max time limit, it is a draw.
   6. Update the leaderboard.
 
-The server never waits for a client before ticking. A slow bot or a slow network should 
-only ever result in `E` being applied for that player. The server also imposes a maximum 
+The server never waits for a client before ticking. A slow bot or a slow network should
+only ever result in `E` being applied for that player. The server also imposes a maximum
 game length which defaults to 18000 ticks, or 5 minutes at 60Hz. If a client disconnects,
 the client automatically loses the game.
 
@@ -250,7 +256,7 @@ A bot that disconnects while waiting in the matchmaking queue is removed from th
 ### Leaderboard
 
 After every game, the server updates both bots' wins/losses/draws and their elo ratings.
-We will be using an elo system based off chess which you can read about 
+We will be using an elo system based off chess which you can read about
 [here](https://en.wikipedia.org/wiki/Elo_rating_system).
 
 Concretely, you just need to implement this:
@@ -263,8 +269,8 @@ expected_a = \frac{1}{1 + 10^{\frac{(elo_b - elo_a)}{400}}}
 elo_a' = elo_a + 32 * (score_a - expected_a)
 ```
 
-where `score_a` is 1 for a win, 0.5 for a draw and 0 for a loss (and likewise for b). 
-Both bot ratings must be updated together, that is, a `LEADERBOARD` request 
+where `score_a` is 1 for a win, 0.5 for a draw and 0 for a loss (and likewise for b).
+Both bot ratings must be updated together, that is, a `LEADERBOARD` request
 should not see one bot's new ratings alongside the other bot's old rating.
 
 The leaderboard should be persistent and live through server restarts, this
@@ -274,7 +280,7 @@ state to a file on disk.
 ### Game Traces
 
 Just like in project 5, the server should support the flag `--trace-dir <dir>`.
-After each finished game, the server should write the applied actions to 
+After each finished game, the server should write the applied actions to
 `<dir>/<game-id>.txt` in the same format as in project 5's multiplayer format.
 The first line is player 0's applied actions and the second line is player 1's
 applied actions. `<game-id>` must be a unique name, it is up to you how to implement
@@ -297,11 +303,11 @@ tetris-client --server <host:port> matchmake --username <name>
 ## Part 0: Google Cloud Compute Engine and testing
 
 For initial testing, it is recommended to test everything on local host first.
-After you are confident your solution works on localhost, you should then test 
+After you are confident your solution works on localhost, you should then test
 your solution on the google cloud compute engine. You will be required to profile
 your solutions on the google cloud compute engine anyways.
 
-You should create a minimum of 2 VMs on the same VPC. 
+You should create a minimum of 2 VMs on the same VPC.
 One VM should run the server and the remaining VMs should run the clients.
 Of course, you can also run the client locally on your machine but it would be
 preferrable to run the client on a VM in the same VPC instance as your connection
@@ -339,7 +345,7 @@ impl GameConnection {
 
 ## Part 2: Multi-threaded server
 
-Implement `tetris-server --mode threads` using OS threads (`std::thread`) and 
+Implement `tetris-server --mode threads` using OS threads (`std::thread`) and
 whatever synchronization primitive you deem necessary (again this will be placed
 into your design document). There are no constraints on how you map threads to
 work. For example, you might choose to spawn a thread per game/connection or you
@@ -365,7 +371,7 @@ Implement `tetris-server --mode multi-process`. The main server process handles
 registration, leaderboard and matchmaking. For every game, it spawns a new child
 process (for example with `std::process::Command`) which runs the game session.
 When the game ends, the child process will report the result back to the main
-server process so that the leaderboard can be updated. How it does that 
+server process so that the leaderboard can be updated. How it does that
 (pipe, stdout, socket, ...) is completely up to you and you should explain your
 choice in your design document. Brownie points if you try them all and note down
 what you observed.
@@ -392,10 +398,10 @@ the runtime. This means that you should not use blocking socket calls, holding
 
 ## Part 5: Experiments on the Google Cloud Compute Engine
 
-Now that you have implemented all three concurrency models (multi-process, 
-multi-threaded and async), we will now be evaluating their real world 
-performance under scaling load. You will be deploying your server to a Google 
-Cloud VM, flood it with concurrent games from separate client VMs, collect 
+Now that you have implemented all three concurrency models (multi-process,
+multi-threaded and async), we will now be evaluating their real world
+performance under scaling load. You will be deploying your server to a Google
+Cloud VM, flood it with concurrent games from separate client VMs, collect
 empirical metrics, and analyze the findings in a final report.
 
 ### Setting up the testbed
@@ -403,8 +409,8 @@ empirical metrics, and analyze the findings in a final report.
 (Warning: this might take some time. We recommend having one teammate do this.)
 
 For standardization, you should create a Debian `c4d-highcpu-2` instance for both the
-server and the clients. Both VMs should belong 
-on the same VPC subnet of the zone of your choice (again, you should state what 
+server and the clients. Both VMs should belong
+on the same VPC subnet of the zone of your choice (again, you should state what
 zone you chose).
 
 You may find the following resources helpful:
@@ -412,12 +418,12 @@ You may find the following resources helpful:
 - https://docs.cloud.google.com/compute/docs/instances/create-vm-specific-subnet
 - https://www.skills.google/focuses/19162?parent=catalog (Complete up to task 3)
 
-It is important that both VMs are on the same zone! It is possible to create a 
+It is important that both VMs are on the same zone! It is possible to create a
 subnet where VMs in different zones can still communicate, however it is possible
 that the network latency might be so high that your bots will never actually get
 to play the game.
 
-Once you have set up the VMs, you should measure the ping by running the bash 
+Once you have set up the VMs, you should measure the ping by running the bash
 command below from the client VM:
 
 ```shell
@@ -440,9 +446,9 @@ for our game's "quality of service".
 To measure the tick rate, you should record a timestamp `t_k` for every tick `k`.
 The timestamp should be taken immediately after the tick loop wakes up for tick
 `k` before draining the input slots or doing any other work. From these timestamps,
-we can then compute the `tick_interval`: $i_k = t_k - t_{k-1} \forall k >= 1$. 
+we can then compute the `tick_interval`: $i_k = t_k - t_{k-1} \forall k >= 1$.
 This value should be closed to $T = \frac{1}{60s} = 16.67ms$ the tick rate.
-We can also compute the `tick_lateness`: $l_k = t_k - (t_0 + k \times T)$ which 
+We can also compute the `tick_lateness`: $l_k = t_k - (t_0 + k \times T)$ which
 measures how far behind schedule tick `k` fired. This metric captures drift that
 accumulates over time.
 
@@ -474,7 +480,7 @@ its best to only match bots close in elo rating might result in miserable queue
 times for highly rated bots (once again, pretend they are challenger/radiant/{insert
 favourite your game} rank players).
 
-You will need to measure queue times and fun. Queue time is pretty simple to 
+You will need to measure queue times and fun. Queue time is pretty simple to
 measure. Fun is clearly more subjective and intentionally left open ended, and
 you should find some way to quantify fun as a scalar value. For part 5, you are
 expected to write a matchmaking algorithm that is not plain FIFO that tries to
@@ -485,15 +491,15 @@ final report.
 
 ### Setting up a load generator
 
-To stress test the server, you will create a `load-generator` program. This 
-runs on the client VM and launches multiple instances of `tetris-client` with 
+To stress test the server, you will create a `load-generator` program. This
+runs on the client VM and launches multiple instances of `tetris-client` with
 unique usernames and (possibly) different bot implementations. You are free to
-implement `load-generator` however you wish. It could be as simple as a bash 
-script, a python script or a rust program but we recommend you to implement the 
+implement `load-generator` however you wish. It could be as simple as a bash
+script, a python script or a rust program but we recommend you to implement the
 `load-generator` using `tokio` instead. However you implement it, your workload
-must satify the following conditions: 
+must satify the following conditions:
 
-Firstly, after fixing your workload distribution, your `load-generator` should 
+Firstly, after fixing your workload distribution, your `load-generator` should
 accept an integer input `N` that determines how many bots are in your server.
 
 Secondly, your workload's duration should span at least 30 minutes. During the
@@ -501,10 +507,10 @@ workload duration, bots should queue up to find matches. After each bot is done
 with its game, it should rejoin the queue after some time. You are expected to
 find an appropriate probability distribution that models bot arrival timings.
 Your chosen probability distribution should result in visible server load as
-the number of bots in the server increases. Put simply: if there are (for 
+the number of bots in the server increases. Put simply: if there are (for
 example) 100,000 bots in the server and only 5 queuing at a time, you are not
 doing it right! A reasonable number is that close to 80% of your total bot population
-should be actively playing (or looking for) games at any point in time. After 
+should be actively playing (or looking for) games at any point in time. After
 all, we wish to study our game server under some form of load!
 
 Thirdly, it is probably best to have several "weaker" or "different" versions
@@ -521,21 +527,21 @@ should not run client sequentially like waiting for client `n-1` to finish befor
 starting the next client. All `N` clients should be concurrently running at the
 same time!
 
-Since you are in groups, you should definitely pool your VM instances to work on the 
+Since you are in groups, you should definitely pool your VM instances to work on the
 project. For example, one member can use the VM for the server, and the rest of
 the members can use their VM instances to launch 4 concurrent `load-generator`
 programs. This is because the client VM instance is actually likely to be the first VM to suffer a slowdown (before some server concurrency types)!
 
-Finally, please remember to **turn off** your VMs when you are not using them! 
+Finally, please remember to **turn off** your VMs when you are not using them!
 
 ### Measurements
 
 After you have gotten the load generation working, and validated that your server
 is indeed handling up to `N` concurrent games at a time, it is time to measure!
-You should vary `N` as follows: 10, 100, 500, 1000, 2000, 5000, 7500, 10'000 up until 
+You should vary `N` as follows: 10, 100, 500, 1000, 2000, 5000, 7500, 10'000 up until
 some number where every concurrency paradigm starts slowing down significantly.
 
-Deriving the upper bound value of `N` while respecting the constraints of your 
+Deriving the upper bound value of `N` while respecting the constraints of your
 student budget can be done in a more systematic manner. For example, only start
 profiling when you have tested the correctness of all your programs on your local
 machine. Next, until you have derived what the upper bound of `N` is, you definitely
@@ -548,7 +554,7 @@ After deriving the upper bound for `N`, for each `N` metric, you should (at leas
 
 **Memory**: the server's memory usage as the number of concurrent games grows.
 For the multi-threaded and async-await paradigm, this is straight forward
-because all concurrency lives inside a single PID. For the multi-process 
+because all concurrency lives inside a single PID. For the multi-process
 server, this is trickier because each spawned process has a different PID. You
 are expected to detail your memory measurement methodology in your design document.
 You might find the following references very helpful:
@@ -556,10 +562,10 @@ You might find the following references very helpful:
 - https://blog.dnmfarrell.com/post/how-much-memory-is-my-program-really-using/
 - https://docs.kernel.org/filesystems/proc.html
 
-As you begin to measure, you might now choose to optimize parts of your server. 
+As you begin to measure, you might now choose to optimize parts of your server.
 Could you reduce the memory usage for your server?
 
-**CPU Utilization**: I recommend using `pidstat` which you can obtain by 
+**CPU Utilization**: I recommend using `pidstat` which you can obtain by
 installing `sysstat`. You can then use its `-C` flag to track all tetris-server
 processes.
 
@@ -572,12 +578,12 @@ methodology in the final report.
 
 ### Requirements for part 5
 
-Your final report (which includes the design document) should (at minimum) 
+Your final report (which includes the design document) should (at minimum)
 contain the following information:
 
-1. Design: Briefly outline your chosen design for the 3 different concurrency 
+1. Design: Briefly outline your chosen design for the 3 different concurrency
    paradigms and any relevant synchronization. For example, what synchronization
-   constructs did you use for the matchmaking? Did you parallelize your 
+   constructs did you use for the matchmaking? Did you parallelize your
    matchmaking (was it worth it)? How did you ensure that the leaderboard stays consistent? Did
    you use mutexes/semaphores/barriers/atomics for any part of the design? Why
    or why not? Which concurrency paradigm was easiest to design and implement?
@@ -597,10 +603,10 @@ contain the following information:
    accounted for? Your claims should be supported with your measurements or with
    profiling using the approaches you have learnt in the discussion sessions,
    you are expected to do some profiling to identify bottlenecks within the
-   concurrency paradigms. You may need to identify more relevant metrics to 
+   concurrency paradigms. You may need to identify more relevant metrics to
    measure to ascertain the bottlenecks.
-6. Optimizations: Based upon your measurements, did you try any further 
-   optimizations? Could you further minimize your server's memory usage? 
+6. Optimizations: Based upon your measurements, did you try any further
+   optimizations? Could you further minimize your server's memory usage?
 7. Multiplayer bot: For your bot, have you made any improvements to it since
    problem 5? Do your stronger bots always beat "slightly weaker" bots all the
    time? Is the elo system we used the best fit for Tetris?
@@ -616,9 +622,9 @@ server netcode (such as if you could build upon UDP)? Would your choice change i
 As a quick summary, your grade will be determined via autograders that test the
 correctness of your code and the quality (not quantity) of your report. Roughly
 40% of the assignment grade will be for the tests and the remaining 60% is for
-the quality, effort and creativity of your report. 
+the quality, effort and creativity of your report.
 
-Please do not submit AI generated text as a real human (your fellow 
+Please do not submit AI generated text as a real human (your fellow
 undergraduate/graduate student) will be reading and grading your report.
 
 Lastly, please remember to **turn off your VMs** when you are not using them!

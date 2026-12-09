@@ -1,4 +1,9 @@
+mod asynchronous;
 mod connection;
+mod process;
+
+pub use asynchronous::run_async;
+pub use process::run_worker;
 mod leaderboard;
 mod session;
 
@@ -44,9 +49,6 @@ struct Lobby {
 
 impl Lobby {
     fn command(&mut self, token: Token, peer: &mut Peer, line: &str) {
-        if peer.queued_name.is_some() {
-            return;
-        }
         let mut fields = line.split_ascii_whitespace();
         let command = fields.next();
         let name = fields.next();
@@ -64,7 +66,9 @@ impl Lobby {
                 return;
             }
             (Some("MATCHMAKE"), Some(name), false)
-                if self.board.contains_key(name) && self.busy.insert(name.to_owned()) =>
+                if peer.queued_name.is_none()
+                    && self.board.contains_key(name)
+                    && self.busy.insert(name.to_owned()) =>
             {
                 peer.queued_name = Some(name.to_owned());
                 self.waiting.push_back(token);
@@ -106,6 +110,30 @@ pub fn run_threads(
     trace_dir: PathBuf,
     max_ticks: usize,
 ) -> io::Result<()> {
+    run_lobby(address, resources, trace_dir, max_ticks, None)
+}
+
+pub fn run_processes(
+    address: SocketAddr,
+    resource_dir: PathBuf,
+    trace_dir: PathBuf,
+    max_ticks: usize,
+) -> io::Result<()> {
+    let resources = Resources::load(&resource_dir);
+    run_lobby(address, resources, trace_dir, max_ticks, Some(resource_dir))
+}
+
+fn run_lobby(
+    address: SocketAddr,
+    resources: Resources,
+    trace_dir: PathBuf,
+    max_ticks: usize,
+    process_resources: Option<PathBuf>,
+) -> io::Result<()> {
+    let mut workers = process::Workers::default();
+    let timeout = process_resources
+        .as_ref()
+        .map(|_| std::time::Duration::from_millis(20));
     fs::create_dir_all(&trace_dir)?;
     let leaderboard_path = PathBuf::from("leaderboard.json");
     let mut lobby = Lobby {
@@ -131,11 +159,12 @@ pub fn run_threads(
     let mut events = Events::with_capacity(256);
 
     loop {
-        match poll.poll(&mut events, None) {
+        match poll.poll(&mut events, timeout) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) => return Err(error),
         }
+        workers.collect(&mut lobby);
         for result in results.try_iter() {
             lobby.finish_match(result);
         }
@@ -217,6 +246,21 @@ pub fn run_threads(
             let names = [first, second];
             let trace_path = trace_dir.join(format!("{epoch}-{next_game}.txt"));
             next_game += 1;
+            if let Some(directory) = &process_resources {
+                if let Err(error) = workers.spawn(
+                    [first_socket, second_socket],
+                    names.clone(),
+                    directory.clone(),
+                    trace_path,
+                    max_ticks,
+                ) {
+                    eprintln!("could not start match: {error}");
+                    for name in &names {
+                        lobby.busy.remove(name);
+                    }
+                }
+                continue;
+            }
             let resources = Arc::clone(&resources);
             let waker = Arc::clone(&waker);
             let send_result = send_result.clone();

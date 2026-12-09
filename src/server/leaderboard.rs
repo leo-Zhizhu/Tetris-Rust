@@ -12,6 +12,17 @@ pub(super) struct Record {
     draws: u64,
 }
 
+impl Record {
+    pub fn new() -> Self {
+        Self {
+            elo: 1000,
+            wins: 0,
+            losses: 0,
+            draws: 0,
+        }
+    }
+}
+
 pub(super) type Leaderboard = HashMap<String, Record>;
 
 pub(super) fn load(path: &Path) -> io::Result<Leaderboard> {
@@ -32,15 +43,7 @@ pub(super) fn register(board: &mut Leaderboard, path: &Path, name: &str) -> io::
     if board.contains_key(name) {
         return Err(io::Error::other("already registered"));
     }
-    board.insert(
-        name.to_owned(),
-        Record {
-            elo: 1000,
-            wins: 0,
-            losses: 0,
-            draws: 0,
-        },
-    );
+    board.insert(name.to_owned(), Record::new());
     if let Err(error) = save(path, board) {
         board.remove(name);
         return Err(error);
