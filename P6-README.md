@@ -80,12 +80,6 @@ You must also submit a final report. The expected contents of the report are men
 Unlike the previous problem sets, there is no check in. All parts are
 due on Dec 10.
 
-### AI Policy
-
-As a reminder, you must not use LLMs to generate any part of your submission, including code, comments, or writing in your design doc. Asking an LLM how to implement something and using that as inspiration violates this policy.
-
-We discourage, but begrudgingly allow the use of LLMs for seeking out documentation or descriptions of high level concepts. Though, please seek official docs or reach out to a TA through OH or Ed first!
-
 ## Understanding the protocol
 
 All clients and servers must understand and speak the protocol described in this

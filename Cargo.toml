@@ -5,7 +5,15 @@ edition = "2024"
 
 [[bin]]
 name = "p5_tetris"
-path = "src/bin/tetris-simulator.rs"
+path = "src/bin/tetris_simulator.rs"
+
+[[bin]]
+name = "tetris-client"
+path = "src/bin/tetris_client.rs"
+
+[[bin]]
+name = "tetris-server"
+path = "src/bin/tetris_server.rs"
 
 [dependencies]
 mio = { version = "1.2.5", features = ["net", "os-poll"], default-features = false }
