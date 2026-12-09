@@ -2,7 +2,7 @@ use std::{collections::HashMap, fs, path::Path};
 
 use serde::Deserialize;
 
-use crate::piece::{PieceDefinition, PieceKind, Point};
+use super::piece::{PieceDefinition, PieceKind, Point};
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct GameConfig {

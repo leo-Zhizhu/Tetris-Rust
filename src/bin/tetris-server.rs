@@ -1,6 +1,6 @@
 use std::{env, io, net::SocketAddr, path::PathBuf, process};
 
-use p5_tetris::{resources::Resources, server};
+use p5_tetris::{game::resources::Resources, server};
 
 fn invalid_args() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, "invalid arguments")

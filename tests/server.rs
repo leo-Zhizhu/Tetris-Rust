@@ -203,6 +203,7 @@ fn concurrent_games_disconnects_and_persistence() {
         assert!(line(&mut third).starts_with("GAME_START 0 "));
         assert!(line(&mut fourth).starts_with("GAME_START 1 "));
 
+        #[cfg(target_os = "linux")]
         if mode == "multi-process" {
             let parent = server.child.id();
             let children =
@@ -270,6 +271,7 @@ fn concurrent_games_disconnects_and_persistence() {
         assert!(replay.games()[0].is_over());
         assert!(!replay.games()[1].is_over());
 
+        #[cfg(target_os = "linux")]
         if mode == "multi-process" {
             let parent = server.child.id();
             for attempt in 0..100 {

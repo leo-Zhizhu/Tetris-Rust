@@ -1,8 +1,8 @@
-use crate::{
-    dead_piece::DeadPiece,
-    input::Action,
+use super::{
+    action::Action,
+    board::DeadPiece,
     piece::{ActivePiece, PieceKind, Turn},
-    randomizer::BagRandomizer,
+    piece_bag::BagRandomizer,
     resources::{GameConfig, Resources},
 };
 

@@ -3,11 +3,10 @@ use std::{
     net::TcpStream,
 };
 
-use crate::{
-    bot::MultiPlayerBot,
-    protocol::{
-        invalid_message, parse_action, parse_game_start, read_line, valid_username, write_line,
-    },
+use crate::bot::MultiPlayerBot;
+
+use super::messages::{
+    invalid_message, parse_action, parse_game_start, read_line, valid_username, write_line,
 };
 
 pub type Leaderboard = Vec<String>;

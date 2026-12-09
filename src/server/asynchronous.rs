@@ -8,17 +8,22 @@ use std::{
 };
 
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt, BufReader},
+    io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
     sync::{mpsc, oneshot},
     time::{Instant, sleep_until, timeout},
 };
 
 use super::{
+    game::{Match, Outcome, TICK_INTERVAL, outcome_for_missing},
     leaderboard::{self, Leaderboard, Record},
-    session::Outcome,
+    lines::Lines,
 };
-use crate::{bot::TetrisAction, multiplayer::MultiplayerGame, protocol, resources::Resources};
+use crate::{
+    bot::TetrisAction,
+    game::resources::Resources,
+    network::messages::{self, LobbyCommand},
+};
 
 #[derive(Default)]
 struct Input {
@@ -67,41 +72,28 @@ async fn connection(
     mut output: mpsc::Receiver<Output>,
     events: mpsc::Sender<Event>,
 ) {
-    let (reader, mut writer) = socket.into_split();
-    let mut reader = BufReader::new(reader);
+    let (mut reader, mut writer) = socket.into_split();
     let read = async {
-        let mut line = Vec::new();
-        let mut discard = false;
+        let mut decoder = Lines::default();
+        let mut buffer = [0; 4096];
+        let mut lines = Vec::new();
         loop {
-            let byte = reader.read_u8().await?;
-            if byte != b'\n' {
-                if !discard {
-                    if !byte.is_ascii() || line.len() == 256 {
-                        line.clear();
-                        discard = true;
-                    } else {
-                        line.push(byte);
-                    }
-                }
-                continue;
-            }
-            let text = String::from_utf8(std::mem::take(&mut line)).unwrap();
-            discard = false;
-            let playing = {
-                let mut state = input.lock().unwrap();
-                if state.playing && state.slot.is_none() {
-                    let mut fields = text.split_ascii_whitespace();
-                    if fields.next() == Some("INPUT") {
-                        let action = protocol::parse_action(fields.next());
-                        if fields.next().is_none() {
-                            state.slot = action.ok();
-                        }
-                    }
-                }
-                state.playing
-            };
-            if !playing && events.send(Event::Line(id, text)).await.is_err() {
+            let count = reader.read(&mut buffer).await?;
+            if count == 0 {
                 return Ok::<(), io::Error>(());
+            }
+            decoder.read(&buffer[..count], &mut lines);
+            for text in lines.drain(..) {
+                let playing = {
+                    let mut state = input.lock().unwrap();
+                    if state.playing && state.slot.is_none() {
+                        state.slot = messages::parse_input(&text);
+                    }
+                    state.playing
+                };
+                if !playing && events.send(Event::Line(id, text)).await.is_err() {
+                    return Ok(());
+                }
             }
         }
     };
@@ -142,15 +134,11 @@ async fn game(
     max_ticks: usize,
     events: mpsc::Sender<Event>,
 ) {
-    let seed = u128::from_le_bytes(resources.config.random_seed);
+    let mut game = Match::new(&resources, max_ticks);
     for (player, peer) in peers.iter().enumerate() {
-        peer.line(format!("GAME_START {player} {seed}\n"));
+        peer.line(game.start_message(player));
     }
-    let mut game = MultiplayerGame::new([(*resources).clone(), (*resources).clone()]);
-    let mut actions = [String::new(), String::new()];
-    let interval = Duration::from_secs_f64(1.0 / 60.0);
-    let mut deadline = Instant::now() + interval;
-    let mut tick = 0;
+    let mut deadline = Instant::now() + TICK_INTERVAL;
     let outcome = loop {
         sleep_until(deadline).await;
         let mut applied = [TetrisAction::E; 2];
@@ -160,34 +148,20 @@ async fn game(
             disconnected[player] = input.disconnected;
             applied[player] = input.slot.take().unwrap_or(TetrisAction::E);
         }
-        match disconnected {
-            [true, true] => break Outcome::Draw,
-            [true, false] => break Outcome::Winner(1),
-            [false, true] => break Outcome::Winner(0),
-            _ => {}
+        if let Some(outcome) = outcome_for_missing(disconnected) {
+            break outcome;
         }
-        game.step([applied[0].into(), applied[1].into()]);
-        let [first, second] = applied.map(|action| action as u8 as char);
-        actions[0].push(first);
-        actions[1].push(second);
-        let frame = format!("FRAME {tick} {first} {second}\n");
+        let (frame, outcome) = game.step(applied);
         for peer in &peers {
             peer.line(frame.clone());
         }
-        tick += 1;
-        if tick == max_ticks {
-            break Outcome::Draw;
+        if let Some(outcome) = outcome {
+            break outcome;
         }
-        match (game.games()[0].is_over(), game.games()[1].is_over()) {
-            (true, true) => break Outcome::Draw,
-            (true, false) => break Outcome::Winner(1),
-            (false, true) => break Outcome::Winner(0),
-            _ => {}
-        }
-        deadline += interval;
+        deadline += TICK_INTERVAL;
         tokio::task::yield_now().await;
     };
-    if let Err(error) = tokio::fs::write(trace, format!("{}\n{}\n", actions[0], actions[1])).await {
+    if let Err(error) = tokio::fs::write(trace, game.trace()).await {
         eprintln!("could not write game trace: {error}");
     }
     let (saved, confirmation) = oneshot::channel();
@@ -204,12 +178,7 @@ async fn game(
         return;
     }
     for (player, peer) in peers.iter().enumerate() {
-        let result = match outcome {
-            Outcome::Winner(winner) if winner == player => "WIN",
-            Outcome::Winner(_) => "LOSS",
-            Outcome::Draw => "DRAW",
-        };
-        peer.send(Output::Finish(format!("GAMEOVER {result}\n")));
+        peer.send(Output::Finish(outcome.message(player).into()));
     }
 }
 
@@ -242,8 +211,15 @@ pub async fn run_async(
     loop {
         tokio::select! {
             accepted = listener.accept() => {
-                let (socket, _) = accepted?;
-                socket.set_nodelay(true)?;
+                let socket = match accepted {
+                    Ok((socket, _)) => socket,
+                    Err(error) if error.kind() == io::ErrorKind::ConnectionAborted
+                        || error.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(error) => return Err(error),
+                };
+                if socket.set_nodelay(true).is_err() {
+                    continue;
+                }
                 let id = next_peer;
                 next_peer += 1;
                 let (output, receive) = mpsc::channel(128);
@@ -269,13 +245,8 @@ pub async fn run_async(
                     }
                     Event::Line(id, line) => {
                         let Some(peer) = peers.get(&id) else { continue };
-                        let mut fields = line.split_ascii_whitespace();
-                        let command = fields.next();
-                        let name = fields.next();
-                        let extra = fields.next().is_some();
-                        let response = match (command, name, extra) {
-                            (Some("REGISTER"), Some(name), false)
-                                if protocol::valid_username(name) && !board.contains_key(name) =>
+                        let response = match messages::parse_lobby_command(&line) {
+                            Some(LobbyCommand::Register(name)) if !board.contains_key(name) =>
                             {
                                 board.insert(name.to_owned(), Record::new());
                                 if save(&path, &board).await.is_ok() {
@@ -285,8 +256,8 @@ pub async fn run_async(
                                     "ERR\n".into()
                                 }
                             }
-                            (Some("LEADERBOARD"), None, false) => leaderboard::response(&board),
-                            (Some("MATCHMAKE"), Some(name), false)
+                            Some(LobbyCommand::Leaderboard) => leaderboard::response(&board),
+                            Some(LobbyCommand::Matchmake(name))
                                 if !waiting.iter().any(|(queued, _)| *queued == id)
                                     && board.contains_key(name)
                                     && busy.insert(name.to_owned()) =>

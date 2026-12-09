@@ -8,17 +8,22 @@ use std::{
 
 use p5_tetris::{
     bot::{GreedyDropBot, HardDropBot, MultiPlayerBot},
-    game::Game,
-    input::{self, Action, CliOptions},
-    multiplayer::MultiplayerGame,
-    render,
-    resources::Resources,
+    game::{
+        Game,
+        action::{Action, parse_actions},
+        multiplayer::MultiplayerGame,
+        resources::Resources,
+    },
+    local::{
+        args::{self, CliOptions},
+        render,
+    },
 };
 use std::path::{Path, PathBuf};
 
 fn read_actions(path: &Path) -> Result<Vec<Action>, &'static str> {
     let bytes = fs::read(path).map_err(|_| "invalid input")?;
-    input::parse_actions(&bytes)
+    parse_actions(&bytes)
 }
 
 fn make_bot(name: &str, config: &Path, player: usize) -> Result<Box<dyn MultiPlayerBot>, String> {
@@ -57,7 +62,7 @@ fn trace_match(
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
-    let options = input::parse_args(env::args_os().skip(1))?;
+    let options = args::parse_args(env::args_os().skip(1))?;
     let output = match options {
         CliOptions::ListBots => String::from("good-bot\nbad-bot\n"),
         CliOptions::Trace {

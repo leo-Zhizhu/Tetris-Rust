@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{TetrisAction, locked_score};
-use crate::{dead_piece::DeadPiece, game::step_piece, piece::ActivePiece, resources::GameConfig};
+use crate::game::{board::DeadPiece, piece::ActivePiece, resources::GameConfig, step_piece};
 
 pub const ACTIONS: [TetrisAction; 7] = [
     TetrisAction::H,

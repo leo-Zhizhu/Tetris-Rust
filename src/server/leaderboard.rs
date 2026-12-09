@@ -2,7 +2,7 @@ use std::{collections::HashMap, fs, io, path::Path};
 
 use serde::{Deserialize, Serialize};
 
-use super::session::Outcome;
+use super::game::Outcome;
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Record {

@@ -4,7 +4,7 @@ use std::{
 };
 
 use super::search::{ACTIONS, SearchContext, SearchResult, SearchWorker, choose_result};
-use crate::resources::Resources;
+use crate::game::resources::Resources;
 
 struct Job {
     number: usize,

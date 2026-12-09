@@ -3,6 +3,10 @@ name = "p5_tetris"
 version = "0.1.0"
 edition = "2024"
 
+[[bin]]
+name = "p5_tetris"
+path = "src/bin/tetris-simulator.rs"
+
 [dependencies]
 mio = { version = "1.2.5", features = ["net", "os-poll"], default-features = false }
 rand = "=0.10.3"

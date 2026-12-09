@@ -1,4 +1,4 @@
-use crate::piece::Point;
+use super::piece::Point;
 
 #[derive(Clone)]
 pub struct DeadPiece {

@@ -8,6 +8,43 @@ pub(crate) fn valid_username(username: &str) -> bool {
         && username.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
+pub(crate) enum LobbyCommand<'a> {
+    Register(&'a str),
+    Leaderboard,
+    Matchmake(&'a str),
+}
+
+pub(crate) fn parse_lobby_command(line: &str) -> Option<LobbyCommand<'_>> {
+    let mut fields = line.split_ascii_whitespace();
+    let command = fields.next();
+    let name = fields.next();
+    if fields.next().is_some() {
+        return None;
+    }
+    match (command, name) {
+        (Some("REGISTER"), Some(name)) if valid_username(name) => {
+            Some(LobbyCommand::Register(name))
+        }
+        (Some("LEADERBOARD"), None) => Some(LobbyCommand::Leaderboard),
+        (Some("MATCHMAKE"), Some(name)) if valid_username(name) => {
+            Some(LobbyCommand::Matchmake(name))
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn parse_input(line: &str) -> Option<TetrisAction> {
+    let mut fields = line.split_ascii_whitespace();
+    if fields.next() != Some("INPUT") {
+        return None;
+    }
+    let action = parse_action(fields.next()).ok();
+    if fields.next().is_some() {
+        return None;
+    }
+    action
+}
+
 pub(crate) fn invalid_message() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid server message")
 }

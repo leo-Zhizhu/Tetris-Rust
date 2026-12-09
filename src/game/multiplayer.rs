@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 use rand::{Rng, SeedableRng};
 use rand_xoshiro::Xoshiro128PlusPlus;
 
-use crate::{game::Game, input::Action, resources::Resources};
+use super::{Game, action::Action, resources::Resources};
 
 struct Garbage {
     rows: usize,

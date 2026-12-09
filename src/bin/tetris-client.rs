@@ -2,7 +2,7 @@ use std::{env, io, path::Path, process};
 
 use p5_tetris::{
     bot::GreedyDropBot,
-    client::{Client, GameResult},
+    network::client::{Client, GameResult},
 };
 
 fn invalid_args() -> io::Error {

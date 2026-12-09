@@ -8,12 +8,11 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Lobby,
     connection::{Connection, Transfer},
-    leaderboard,
-    session::{Outcome, Session},
+    game::Outcome,
+    session::Session,
 };
-use crate::resources::Resources;
+use crate::game::resources::Resources;
 
 #[derive(Serialize, Deserialize)]
 struct Setup {
@@ -35,9 +34,13 @@ struct Worker {
 pub(super) struct Workers(Vec<Worker>);
 
 impl Workers {
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     pub fn spawn(
         &mut self,
-        players: [Connection; 2],
+        mut players: [Connection; 2],
         names: [String; 2],
         resources: PathBuf,
         trace: PathBuf,
@@ -96,7 +99,7 @@ impl Workers {
         Ok(())
     }
 
-    pub fn collect(&mut self, lobby: &mut Lobby) {
+    pub fn collect(&mut self, mut record_match: impl FnMut(&[String; 2], Option<Outcome>)) {
         self.0.retain_mut(|worker| {
             if !worker.reported {
                 let mut result = [0];
@@ -107,17 +110,7 @@ impl Workers {
                             2 => Some(Outcome::Draw),
                             _ => None,
                         };
-                        if let Some(outcome) = outcome {
-                            leaderboard::record_result(&mut lobby.board, &worker.names, outcome);
-                            if let Err(error) =
-                                leaderboard::save(&lobby.leaderboard_path, &lobby.board)
-                            {
-                                eprintln!("could not save leaderboard: {error}");
-                            }
-                        }
-                        for name in &worker.names {
-                            lobby.busy.remove(name);
-                        }
+                        record_match(&worker.names, outcome);
                         worker.reported = true;
                         let _ = worker.input.write_all(b"!");
                     }
@@ -129,10 +122,8 @@ impl Workers {
             }
             match worker.child.try_wait() {
                 Ok(Some(_)) => {
-                    for name in &worker.names {
-                        if !worker.reported {
-                            lobby.busy.remove(name);
-                        }
+                    if !worker.reported {
+                        record_match(&worker.names, None);
                     }
                     false
                 }

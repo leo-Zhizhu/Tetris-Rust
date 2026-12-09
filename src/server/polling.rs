@@ -1,12 +1,3 @@
-mod asynchronous;
-mod connection;
-mod process;
-
-pub use asynchronous::run_async;
-pub use process::run_worker;
-mod leaderboard;
-mod session;
-
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     fs, io,
@@ -19,11 +10,18 @@ use std::{
 
 use mio::{Events, Interest, Poll, Token, Waker, net::TcpListener};
 
-use crate::{protocol::valid_username, resources::Resources};
+use crate::{
+    game::resources::Resources,
+    network::messages::{LobbyCommand, parse_lobby_command},
+};
 
-use connection::Connection;
-use leaderboard::Leaderboard;
-use session::{Outcome, Session};
+use super::{
+    connection::Connection,
+    game::Outcome,
+    leaderboard::{self, Leaderboard},
+    process,
+    session::Session,
+};
 
 const LISTENER: Token = Token(0);
 const MATCH_FINISHED: Token = Token(1);
@@ -49,23 +47,19 @@ struct Lobby {
 
 impl Lobby {
     fn command(&mut self, token: Token, peer: &mut Peer, line: &str) {
-        let mut fields = line.split_ascii_whitespace();
-        let command = fields.next();
-        let name = fields.next();
-        let extra = fields.next().is_some();
-        let reply = match (command, name, extra) {
-            (Some("REGISTER"), Some(name), false) if valid_username(name) => {
+        let reply = match parse_lobby_command(line) {
+            Some(LobbyCommand::Register(name)) => {
                 if leaderboard::register(&mut self.board, &self.leaderboard_path, name).is_ok() {
                     "OK\n"
                 } else {
                     "ERR\n"
                 }
             }
-            (Some("LEADERBOARD"), None, false) => {
+            Some(LobbyCommand::Leaderboard) => {
                 peer.connection.queue(&leaderboard::response(&self.board));
                 return;
             }
-            (Some("MATCHMAKE"), Some(name), false)
+            Some(LobbyCommand::Matchmake(name))
                 if peer.queued_name.is_none()
                     && self.board.contains_key(name)
                     && self.busy.insert(name.to_owned()) =>
@@ -80,16 +74,20 @@ impl Lobby {
     }
 
     fn finish_match(&mut self, completed: Completed) {
-        if let Some(outcome) = completed.outcome {
-            leaderboard::record_result(&mut self.board, &completed.names, outcome);
+        self.record_match(&completed.names, completed.outcome);
+        let _ = completed.saved.send(());
+    }
+
+    fn record_match(&mut self, names: &[String; 2], outcome: Option<Outcome>) {
+        if let Some(outcome) = outcome {
+            leaderboard::record_result(&mut self.board, names, outcome);
             if let Err(error) = leaderboard::save(&self.leaderboard_path, &self.board) {
                 eprintln!("could not save leaderboard: {error}");
             }
         }
-        for name in &completed.names {
+        for name in names {
             self.busy.remove(name);
         }
-        let _ = completed.saved.send(());
     }
 
     fn take_waiting(&mut self, registry: &mio::Registry) -> io::Result<(String, Connection)> {
@@ -131,9 +129,6 @@ fn run_lobby(
     process_resources: Option<PathBuf>,
 ) -> io::Result<()> {
     let mut workers = process::Workers::default();
-    let timeout = process_resources
-        .as_ref()
-        .map(|_| std::time::Duration::from_millis(20));
     fs::create_dir_all(&trace_dir)?;
     let leaderboard_path = PathBuf::from("leaderboard.json");
     let mut lobby = Lobby {
@@ -159,12 +154,17 @@ fn run_lobby(
     let mut events = Events::with_capacity(256);
 
     loop {
+        let timeout = if workers.is_empty() {
+            None
+        } else {
+            Some(std::time::Duration::from_millis(20))
+        };
         match poll.poll(&mut events, timeout) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) => return Err(error),
         }
-        workers.collect(&mut lobby);
+        workers.collect(|names, outcome| lobby.record_match(names, outcome));
         for result in results.try_iter() {
             lobby.finish_match(result);
         }

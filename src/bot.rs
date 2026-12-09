@@ -1,8 +1,8 @@
 use std::{cell::RefCell, collections::VecDeque, path::Path, sync::Arc};
 
-use crate::{
-    dead_piece::DeadPiece, game::Game, input::Action, multiplayer::MultiplayerGame,
-    piece::ActivePiece, resources::Resources,
+use crate::game::{
+    Game, action::Action, board::DeadPiece, multiplayer::MultiplayerGame, piece::ActivePiece,
+    resources::Resources,
 };
 
 pub mod search;

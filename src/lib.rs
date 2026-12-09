@@ -1,12 +1,10 @@
 pub mod bot;
-pub mod client;
-pub mod dead_piece;
 pub mod game;
-pub mod input;
-pub mod multiplayer;
-pub mod piece;
-mod protocol;
-pub mod randomizer;
-pub mod render;
-pub mod resources;
+pub mod local;
+pub mod network;
 pub mod server;
+
+// Preserve the public paths used by the original simulator and tests.
+pub use game::{board as dead_piece, multiplayer, piece, piece_bag as randomizer, resources};
+pub use local::{args as input, render};
+pub use network::client;

@@ -6,15 +6,12 @@ use std::{
 
 use mio::{Events, Poll, Token};
 
-use crate::{bot::TetrisAction, multiplayer::MultiplayerGame, protocol, resources::Resources};
+use crate::{bot::TetrisAction, game::resources::Resources, network::messages};
 
-use super::connection::Connection;
-
-#[derive(Clone, Copy)]
-pub(super) enum Outcome {
-    Winner(usize),
-    Draw,
-}
+use super::{
+    connection::Connection,
+    game::{Match, Outcome, TICK_INTERVAL, outcome_for_missing},
+};
 
 pub(super) struct Session {
     peers: [Option<Connection>; 2],
@@ -44,23 +41,18 @@ impl Session {
         max_ticks: usize,
         trace_path: &Path,
     ) -> io::Result<Outcome> {
-        let seed = u128::from_le_bytes(resources.config.random_seed);
+        let mut game = Match::new(resources, max_ticks);
         for player in 0..2 {
-            self.send(player, &format!("GAME_START {player} {seed}\n"));
+            self.send(player, &game.start_message(player));
         }
-        let mut game = MultiplayerGame::new([resources.clone(), resources.clone()]);
-        let mut trace = [String::new(), String::new()];
         let mut slots = [None, None];
-        let mut tick = 0;
-        let interval = Duration::from_secs_f64(1.0 / 60.0);
-        let mut deadline = Instant::now() + interval;
+        let mut deadline = Instant::now() + TICK_INTERVAL;
 
         let outcome = loop {
-            match (self.peers[0].is_some(), self.peers[1].is_some()) {
-                (true, false) => break Outcome::Winner(0),
-                (false, true) => break Outcome::Winner(1),
-                (false, false) => break Outcome::Draw,
-                (true, true) => {}
+            if let Some(outcome) =
+                outcome_for_missing([self.peers[0].is_none(), self.peers[1].is_none()])
+            {
+                break outcome;
             }
             let now = Instant::now();
             if now < deadline {
@@ -70,30 +62,18 @@ impl Session {
 
             let first = slots[0].take().unwrap_or(TetrisAction::E);
             let second = slots[1].take().unwrap_or(TetrisAction::E);
-            game.step([first.into(), second.into()]);
-            let first = first as u8 as char;
-            let second = second as u8 as char;
-            trace[0].push(first);
-            trace[1].push(second);
-            let frame = format!("FRAME {tick} {first} {second}\n");
+            let (frame, outcome) = game.step([first, second]);
             self.send(0, &frame);
             self.send(1, &frame);
-            tick += 1;
-            if tick == max_ticks {
-                break Outcome::Draw;
+            if let Some(outcome) = outcome {
+                break outcome;
             }
-            match (game.games()[0].is_over(), game.games()[1].is_over()) {
-                (true, true) => break Outcome::Draw,
-                (true, false) => break Outcome::Winner(1),
-                (false, true) => break Outcome::Winner(0),
-                (false, false) => {}
-            }
-            deadline += interval;
+            deadline += TICK_INTERVAL;
             // Give ready sockets a turn even if the game is catching up.
             self.poll_io(Duration::ZERO, Some(&mut slots))?;
         };
 
-        if let Err(error) = fs::write(trace_path, format!("{}\n{}\n", trace[0], trace[1])) {
+        if let Err(error) = fs::write(trace_path, game.trace()) {
             eprintln!("could not write game trace: {error}");
         }
         Ok(outcome)
@@ -101,12 +81,7 @@ impl Session {
 
     pub fn finish(&mut self, outcome: Outcome) -> io::Result<()> {
         for player in 0..2 {
-            let result = match outcome {
-                Outcome::Winner(winner) if winner == player => "WIN",
-                Outcome::Winner(_) => "LOSS",
-                Outcome::Draw => "DRAW",
-            };
-            self.send(player, &format!("GAMEOVER {result}\n"));
+            self.send(player, outcome.message(player));
         }
 
         // Deliver the result before closing. The client may send one last
@@ -161,12 +136,8 @@ impl Session {
                     Ok(lines) => {
                         for line in lines {
                             if let Some(slots) = &mut slots {
-                                let mut fields = line.split_ascii_whitespace();
-                                if slots[player].is_none() && fields.next() == Some("INPUT") {
-                                    let action = protocol::parse_action(fields.next());
-                                    if fields.next().is_none() {
-                                        slots[player] = action.ok();
-                                    }
+                                if slots[player].is_none() {
+                                    slots[player] = messages::parse_input(&line);
                                 }
                             }
                         }

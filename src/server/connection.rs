@@ -6,10 +6,11 @@ use std::{
 
 use mio::{Interest, Registry, Token, net::TcpStream};
 
+use super::lines::Lines;
+
 pub(super) struct Connection {
     socket: TcpStream,
-    line: Vec<u8>,
-    discard_line: bool,
+    lines: Lines,
     output: VecDeque<u8>,
     watching_write: bool,
     write_closed: bool,
@@ -18,19 +19,17 @@ pub(super) struct Connection {
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct Transfer {
     pub fd: std::os::fd::RawFd,
-    line: Vec<u8>,
-    discard_line: bool,
+    lines: Lines,
     output: VecDeque<u8>,
 }
 
 impl Connection {
-    pub fn transfer(&self) -> Transfer {
+    pub fn transfer(&mut self) -> Transfer {
         use std::os::fd::AsRawFd;
         Transfer {
             fd: self.socket.as_raw_fd(),
-            line: self.line.clone(),
-            discard_line: self.discard_line,
-            output: self.output.clone(),
+            lines: std::mem::take(&mut self.lines),
+            output: std::mem::take(&mut self.output),
         }
     }
 
@@ -39,8 +38,7 @@ impl Connection {
         let socket = unsafe { std::net::TcpStream::from_raw_fd(state.fd) };
         socket.set_nonblocking(true)?;
         let mut connection = Self::new(TcpStream::from_std(socket))?;
-        connection.line = state.line;
-        connection.discard_line = state.discard_line;
+        connection.lines = state.lines;
         connection.output = state.output;
         Ok(connection)
     }
@@ -48,8 +46,7 @@ impl Connection {
         socket.set_nodelay(true)?;
         Ok(Self {
             socket,
-            line: Vec::new(),
-            discard_line: false,
+            lines: Lines::default(),
             output: VecDeque::new(),
             watching_write: false,
             write_closed: false,
@@ -81,23 +78,7 @@ impl Connection {
             if bytes_read > 64 * 1024 {
                 return Err(io::Error::other("too much input"));
             }
-            for &byte in &buffer[..count] {
-                if byte == b'\n' {
-                    if self.discard_line {
-                        lines.push(String::new());
-                    } else {
-                        lines.push(String::from_utf8(std::mem::take(&mut self.line)).unwrap());
-                    }
-                    self.discard_line = false;
-                } else if !self.discard_line {
-                    if !byte.is_ascii() || self.line.len() == 256 {
-                        self.line.clear();
-                        self.discard_line = true;
-                    } else {
-                        self.line.push(byte);
-                    }
-                }
-            }
+            self.lines.read(&buffer[..count], &mut lines);
         }
     }
 

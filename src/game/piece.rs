@@ -1,4 +1,4 @@
-use crate::dead_piece::DeadPiece;
+use super::board::DeadPiece;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Point {
