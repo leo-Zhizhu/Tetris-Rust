@@ -5,33 +5,95 @@ use rand_xoshiro::Xoshiro128PlusPlus;
 
 use super::{Game, action::Action, resources::Resources};
 
+#[derive(Clone)]
 struct Garbage {
     rows: usize,
     timer: u32,
 }
 
+#[derive(Clone)]
+pub(crate) struct Incoming {
+    batches: VecDeque<Garbage>,
+    rng: Xoshiro128PlusPlus,
+}
+
+impl Incoming {
+    pub(crate) fn new(seed: [u8; 16]) -> Self {
+        Self {
+            batches: VecDeque::new(),
+            rng: Xoshiro128PlusPlus::from_seed(seed),
+        }
+    }
+
+    pub(crate) fn rows(&self) -> usize {
+        self.batches.iter().map(|batch| batch.rows).sum()
+    }
+
+    pub(crate) fn ready_after(&self, ticks: u32) -> usize {
+        self.batches
+            .iter()
+            .take_while(|batch| batch.timer <= ticks)
+            .map(|batch| batch.rows)
+            .sum()
+    }
+
+    pub(crate) fn cancel(&mut self, mut attack: usize) -> usize {
+        while attack > 0 {
+            let Some(batch) = self.batches.front_mut() else {
+                break;
+            };
+            let cancelled = attack.min(batch.rows);
+            attack -= cancelled;
+            batch.rows -= cancelled;
+            if batch.rows == 0 {
+                self.batches.pop_front();
+            }
+        }
+        attack
+    }
+
+    pub(crate) fn apply_due(&mut self, game: &mut Game) {
+        while !game.is_over() && self.batches.front().is_some_and(|batch| batch.timer == 0) {
+            let batch = self.batches.pop_front().unwrap();
+            let hole = self.rng.next_u32() as usize % game.dead().width();
+            game.add_garbage(batch.rows, hole);
+        }
+    }
+
+    pub(crate) fn elapse(&mut self, ticks: u32) {
+        for batch in &mut self.batches {
+            batch.timer -= batch.timer.min(ticks);
+        }
+    }
+}
+
+pub(crate) fn attack_for(cleared: usize) -> usize {
+    if cleared > 1 { cleared - 1 } else { 0 }
+}
+
 pub struct MultiplayerGame {
     games: [Game; 2],
-    queues: [VecDeque<Garbage>; 2],
-    rngs: [Xoshiro128PlusPlus; 2],
+    incoming: [Incoming; 2],
     garbage_queue_time: u32,
 }
 
 impl MultiplayerGame {
     pub fn new(resources: [Resources; 2]) -> Self {
         let garbage_queue_time = resources[0].config.garbage_queue_time;
-        let rngs =
-            std::array::from_fn(|i| Xoshiro128PlusPlus::from_seed(resources[i].config.random_seed));
+        let incoming = std::array::from_fn(|i| Incoming::new(resources[i].config.random_seed));
         Self {
             games: resources.map(Game::new),
-            queues: std::array::from_fn(|_| VecDeque::new()),
-            rngs,
+            incoming,
             garbage_queue_time,
         }
     }
 
     pub fn games(&self) -> &[Game; 2] {
         &self.games
+    }
+
+    pub(crate) fn incoming(&self, player: usize) -> &Incoming {
+        &self.incoming[player]
     }
 
     pub fn step(&mut self, actions: [Action; 2]) {
@@ -41,27 +103,15 @@ impl MultiplayerGame {
             let before = self.games[i].lines_cleared();
             locked[i] = self.games[i].step(actions[i]);
             let cleared = self.games[i].lines_cleared() - before;
-            if cleared > 1 {
-                outgoing[i] = cleared - 1;
-            }
+            outgoing[i] = attack_for(cleared);
         }
 
         for i in 0..2 {
-            while outgoing[i] > 0 {
-                let Some(batch) = self.queues[i].front_mut() else {
-                    break;
-                };
-                let cancelled = outgoing[i].min(batch.rows);
-                outgoing[i] -= cancelled;
-                batch.rows -= cancelled;
-                if batch.rows == 0 {
-                    self.queues[i].pop_front();
-                }
-            }
+            outgoing[i] = self.incoming[i].cancel(outgoing[i]);
         }
         for i in 0..2 {
             if outgoing[i] > 0 {
-                self.queues[1 - i].push_back(Garbage {
+                self.incoming[1 - i].batches.push_back(Garbage {
                     rows: outgoing[i],
                     timer: self.garbage_queue_time,
                 });
@@ -70,19 +120,9 @@ impl MultiplayerGame {
 
         for i in 0..2 {
             if locked[i] {
-                while !self.games[i].is_over()
-                    && self.queues[i].front().is_some_and(|batch| batch.timer == 0)
-                {
-                    let batch = self.queues[i].pop_front().unwrap();
-                    let hole = self.rngs[i].next_u32() as usize % self.games[i].dead().width();
-                    self.games[i].add_garbage(batch.rows, hole);
-                }
+                self.incoming[i].apply_due(&mut self.games[i]);
             }
-            for batch in &mut self.queues[i] {
-                if batch.timer > 0 {
-                    batch.timer -= 1;
-                }
-            }
+            self.incoming[i].elapse(1);
         }
     }
 }

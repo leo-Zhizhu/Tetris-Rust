@@ -5,6 +5,7 @@ pub struct DeadPiece {
     width: usize,
     height: usize,
     rows: Vec<Vec<bool>>,
+    garbage_rows: usize,
 }
 
 impl DeadPiece {
@@ -13,6 +14,7 @@ impl DeadPiece {
             width,
             height,
             rows: vec![vec![false; width]; height + 2],
+            garbage_rows: 0,
         }
     }
 
@@ -22,6 +24,10 @@ impl DeadPiece {
 
     pub fn height(&self) -> usize {
         self.height
+    }
+
+    pub(crate) fn garbage_rows(&self) -> usize {
+        self.garbage_rows
     }
 
     pub fn occupied(&self, x: usize, y: usize) -> bool {
@@ -67,6 +73,7 @@ impl DeadPiece {
         let mut garbage = vec![true; self.width];
         garbage[hole] = false;
         self.rows.splice(0..0, vec![garbage; rows]);
+        self.garbage_rows += rows;
         self.rows[self.height..]
             .iter()
             .any(|row| row.iter().any(|&occupied| occupied))
@@ -75,6 +82,7 @@ impl DeadPiece {
     pub fn clear_full_rows(&mut self) -> usize {
         let row_count = self.rows.len();
         let mut cleared_rows = 0;
+        let old_garbage_rows = self.garbage_rows;
 
         let mut destination_row = 0;
         for source_row in 0..row_count {
@@ -88,7 +96,9 @@ impl DeadPiece {
 
             if row_is_full {
                 cleared_rows += 1;
-
+                if source_row < old_garbage_rows {
+                    self.garbage_rows -= 1;
+                }
                 continue;
             }
 

@@ -6,7 +6,7 @@ use rand_xoshiro::Xoshiro128PlusPlus;
 use crate::bot::BotKind;
 
 pub(super) fn mix(count: usize) -> Vec<usize> {
-    let weights = [23, 20, 14, 10, 10, 10, 8, 3, 1, 1];
+    let weights = [22, 20, 14, 10, 10, 10, 8, 3, 1, 1, 1];
     let minimum = count.min(weights.len());
     let extras = count - minimum;
     let mut counts = weights.map(|weight| extras * weight / 100);

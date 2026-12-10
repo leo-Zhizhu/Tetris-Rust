@@ -273,7 +273,7 @@ fn load_generator_records_games_and_numbered_clients() {
     let load = server.directory.join("load");
     let mut child = Command::new(env!("CARGO_BIN_EXE_load-generator"))
         .args([
-            "10",
+            "12",
             "--server",
             &server.address.to_string(),
             "--namespace",
@@ -307,13 +307,13 @@ fn load_generator_records_games_and_numbered_clients() {
     let activity = fs::read_to_string(load.join("activity.jsonl")).unwrap();
     let last: serde_json::Value = serde_json::from_str(activity.lines().last().unwrap()).unwrap();
     let bots = last["bot_types"].as_array().unwrap();
-    assert_eq!(bots.len(), 10);
+    assert_eq!(bots.len(), 11);
     assert!(bots.iter().all(|bot| bot["started"].as_u64().unwrap() > 0));
     let saved = fs::read_to_string(server.directory.join("leaderboard.json")).unwrap();
     let board: serde_json::Value = serde_json::from_str(&saved).unwrap();
     for name in [
         "smoke-0", "smoke-1", "smoke-2", "smoke-3", "smoke-4", "smoke-5", "smoke-6", "smoke-7",
-        "smoke-8", "smoke-9",
+        "smoke-8", "smoke-9", "smoke-10", "smoke-11",
     ] {
         assert!(board[name]["elo"].is_i64());
     }

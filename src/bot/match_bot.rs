@@ -55,7 +55,7 @@ impl<S: BotStrategy> MultiPlayerBot for MatchBot<S> {
     fn update_with(&mut self, actions: &[TetrisAction]) {
         self.game.step([actions[0].into(), actions[1].into()]);
         self.strategy
-            .observe_move(actions[self.player], &self.game.games()[self.player]);
+            .observe_match(actions[self.player], &self.game, self.player);
     }
 
     fn observe_network(&mut self, received_at: Instant, rtt: Option<Duration>) {

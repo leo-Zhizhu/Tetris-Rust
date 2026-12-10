@@ -1,6 +1,6 @@
 use super::{
     Attack, BotStrategy, GreedyDrop, HardDrop, Jitter, JustInTimeSearch, Lag, Lookahead, MatchBot,
-    MultiPlayerBot, PathSearch, Rotate, Switch,
+    MultiPlayerBot, PathSearch, Rotate, Switch, VersusSearch,
 };
 use crate::game::resources::Resources;
 
@@ -16,10 +16,11 @@ pub enum BotKind {
     HardDrop,
     Jit,
     PathSearch,
+    VersusSearch,
 }
 
 impl BotKind {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Greedy,
         Self::Rotate,
         Self::Attack,
@@ -30,6 +31,7 @@ impl BotKind {
         Self::HardDrop,
         Self::Jit,
         Self::PathSearch,
+        Self::VersusSearch,
     ];
 
     pub fn name(self) -> &'static str {
@@ -44,6 +46,7 @@ impl BotKind {
             Self::HardDrop => "hard-drop",
             Self::Jit => "jit",
             Self::PathSearch => "path-search",
+            Self::VersusSearch => "versus-search",
         }
     }
 
@@ -52,7 +55,7 @@ impl BotKind {
     }
 
     pub fn uses_search_workers(self) -> bool {
-        matches!(self, Self::Jit | Self::PathSearch)
+        matches!(self, Self::Jit | Self::PathSearch | Self::VersusSearch)
     }
 
     pub fn build(
@@ -83,6 +86,7 @@ impl BotKind {
             Self::HardDrop => build::<HardDrop>,
             Self::Jit => build::<JustInTimeSearch>,
             Self::PathSearch => build::<PathSearch>,
+            Self::VersusSearch => build::<VersusSearch>,
         };
         factory(resources, player, seed)
     }

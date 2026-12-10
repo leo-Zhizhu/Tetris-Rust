@@ -1,6 +1,7 @@
 use rand::{SeedableRng, seq::SliceRandom};
 use rand_xoshiro::Xoshiro128PlusPlus;
 
+#[derive(Clone)]
 pub struct BagRandomizer<T> {
     bag: Vec<T>,
     idx: usize,
