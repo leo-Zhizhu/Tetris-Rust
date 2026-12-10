@@ -1,8 +1,7 @@
 use std::{
     io::{self, BufRead, BufReader, Read, Write},
-    os::unix::process::CommandExt,
     path::PathBuf,
-    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+    process::Child,
 };
 
 use serde::{Deserialize, Serialize};
@@ -14,6 +13,9 @@ use super::{
 };
 use crate::game::resources::Resources;
 
+mod ipc;
+pub use ipc::ProcessIpc;
+
 #[derive(Serialize, Deserialize)]
 struct Setup {
     players: [Transfer; 2],
@@ -24,18 +26,26 @@ struct Setup {
 
 struct Worker {
     child: Child,
-    input: ChildStdin,
-    output: ChildStdout,
+    channel: ipc::Channel,
     names: [String; 2],
     reported: bool,
 }
 
-#[derive(Default)]
-pub(super) struct Workers(Vec<Worker>);
+pub(super) struct Workers {
+    ipc: ProcessIpc,
+    running: Vec<Worker>,
+}
 
 impl Workers {
+    pub fn new(ipc: ProcessIpc) -> Self {
+        Self {
+            ipc,
+            running: Vec::new(),
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.running.is_empty()
     }
 
     pub fn spawn(
@@ -53,46 +63,17 @@ impl Workers {
             max_ticks,
         };
         let descriptors = [setup.players[0].fd, setup.players[1].fd];
-        let mut command = Command::new(std::env::current_exe()?);
-        command
-            .arg("--session-worker")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped());
-        unsafe {
-            command.pre_exec(move || {
-                for fd in descriptors {
-                    if libc::fcntl(fd, libc::F_SETFD, 0) == -1 {
-                        return Err(io::Error::last_os_error());
-                    }
-                }
-                Ok(())
-            });
-        }
-        let mut child = command.spawn()?;
-        let mut input = child.stdin.take().unwrap();
-        let output = child.stdout.take().unwrap();
-        let initialize = (|| {
-            use std::os::fd::AsRawFd;
-            let fd = output.as_raw_fd();
-            let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
-            if flags == -1
-                || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } == -1
-            {
-                return Err(io::Error::last_os_error());
-            }
-            let mut bytes = serde_json::to_vec(&setup)?;
-            bytes.push(b'\n');
-            input.write_all(&bytes)
-        })();
-        if let Err(error) = initialize {
+        let mut bytes = serde_json::to_vec(&setup)?;
+        bytes.push(b'\n');
+        let (mut child, mut channel) = self.ipc.spawn(descriptors)?;
+        if let Err(error) = channel.send(&bytes) {
             let _ = child.kill();
             let _ = child.wait();
             return Err(error);
         }
-        self.0.push(Worker {
+        self.running.push(Worker {
             child,
-            input,
-            output,
+            channel,
             names,
             reported: false,
         });
@@ -100,24 +81,17 @@ impl Workers {
     }
 
     pub fn collect(&mut self, mut record_match: impl FnMut(&[String; 2], Option<Outcome>)) {
-        self.0.retain_mut(|worker| {
+        self.running.retain_mut(|worker| {
             if !worker.reported {
-                let mut result = [0];
-                match worker.output.read(&mut result) {
-                    Ok(1) => {
-                        let outcome = match result[0] {
-                            0 | 1 => Some(Outcome::Winner(result[0] as usize)),
-                            2 => Some(Outcome::Draw),
-                            _ => None,
-                        };
-                        record_match(&worker.names, outcome);
-                        worker.reported = true;
-                        let _ = worker.input.write_all(b"!");
-                    }
-                    Err(error)
-                        if error.kind() == io::ErrorKind::WouldBlock
-                            || error.kind() == io::ErrorKind::Interrupted => {}
-                    _ => {}
+                if let Some(code) = worker.channel.try_result() {
+                    let outcome = match code {
+                        0 | 1 => Some(Outcome::Winner(code as usize)),
+                        2 => Some(Outcome::Draw),
+                        _ => None,
+                    };
+                    record_match(&worker.names, outcome);
+                    worker.reported = true;
+                    let _ = worker.channel.send(b"!");
                 }
             }
             match worker.child.try_wait() {
@@ -134,7 +108,8 @@ impl Workers {
 }
 
 pub fn run_worker() -> io::Result<()> {
-    let mut input = BufReader::new(io::stdin());
+    let (reader, mut writer) = ipc::worker_io()?;
+    let mut input = BufReader::new(reader);
     let mut line = String::new();
     input.read_line(&mut line)?;
     let setup: Setup = serde_json::from_str(&line)?;
@@ -151,8 +126,8 @@ pub fn run_worker() -> io::Result<()> {
         Outcome::Winner(player) => player as u8,
         Outcome::Draw => 2,
     };
-    io::stdout().write_all(&[code])?;
-    io::stdout().flush()?;
+    writer.write_all(&[code])?;
+    writer.flush()?;
     input.read_exact(&mut [0])?;
     session.finish(outcome)
 }

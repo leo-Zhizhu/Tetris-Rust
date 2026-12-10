@@ -11,18 +11,25 @@ use std::{
 
 use p5_tetris::{input::parse_actions, multiplayer::MultiplayerGame, resources::Resources};
 
-const MODES: &[&str] = &["threads", "multi-process", "async"];
+const MODES: &[(&str, Option<&str>)] = &[
+    ("threads", None),
+    ("multi-process", None),
+    ("multi-process", Some("pipe")),
+    ("multi-process", Some("socket")),
+    ("async", None),
+];
 
 struct Server {
     child: Child,
     directory: PathBuf,
     address: SocketAddr,
     mode: &'static str,
+    ipc: Option<&'static str>,
     max_ticks: usize,
 }
 
 impl Server {
-    fn start(mode: &'static str, max_ticks: usize) -> Self {
+    fn start(mode: &'static str, ipc: Option<&'static str>, max_ticks: usize) -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let directory = std::env::temp_dir().join(format!(
             "p6-server-test-{}-{}",
@@ -33,18 +40,29 @@ impl Server {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         drop(listener);
-        let child = Self::spawn(&directory, address, mode, max_ticks);
+        let child = Self::spawn(&directory, address, mode, ipc, max_ticks);
         Self {
             child,
             directory,
             address,
             mode,
+            ipc,
             max_ticks,
         }
     }
 
-    fn spawn(directory: &Path, address: SocketAddr, mode: &str, max_ticks: usize) -> Child {
-        Command::new(env!("CARGO_BIN_EXE_tetris-server"))
+    fn spawn(
+        directory: &Path,
+        address: SocketAddr,
+        mode: &str,
+        ipc: Option<&str>,
+        max_ticks: usize,
+    ) -> Child {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_tetris-server"));
+        if let Some(ipc) = ipc {
+            command.args(["--ipc", ipc]);
+        }
+        command
             .current_dir(directory)
             .args(["--mode", mode, "--port", &address.port().to_string()])
             .arg("--resources")
@@ -62,7 +80,13 @@ impl Server {
     fn restart(&mut self) {
         self.child.kill().unwrap();
         self.child.wait().unwrap();
-        self.child = Self::spawn(&self.directory, self.address, self.mode, self.max_ticks);
+        self.child = Self::spawn(
+            &self.directory,
+            self.address,
+            self.mode,
+            self.ipc,
+            self.max_ticks,
+        );
     }
 }
 
@@ -121,8 +145,8 @@ fn result(peer: &mut BufReader<TcpStream>) -> String {
 
 #[test]
 fn match_ticks_without_input_and_records_applied_actions() {
-    for &mode in MODES {
-        let server = Server::start(mode, 30);
+    for &(mode, ipc) in MODES {
+        let server = Server::start(mode, ipc, 30);
         let _idle = connect(server.address);
         let mut first = register(server.address, "alice");
         queue(&mut first, "alice");
@@ -143,7 +167,7 @@ fn match_ticks_without_input_and_records_applied_actions() {
         let mut first_trace = String::new();
         for tick in 0..30 {
             let frame = line(&mut first);
-            assert_eq!(frame, line(&mut second), "{mode}");
+            assert_eq!(frame, line(&mut second), "{mode} {ipc:?}");
             let moves = frame.strip_prefix(&format!("FRAME {tick} ")).unwrap();
             match moves {
                 "L E" => first_trace.push('L'),
@@ -168,8 +192,8 @@ fn match_ticks_without_input_and_records_applied_actions() {
 
 #[test]
 fn concurrent_games_disconnects_and_persistence() {
-    for &mode in MODES {
-        let mut server = Server::start(mode, 120);
+    for &(mode, ipc) in MODES {
+        let mut server = Server::start(mode, ipc, 120);
         let mut first = register(server.address, "alice");
         queue(&mut first, "alice");
         drop(first);

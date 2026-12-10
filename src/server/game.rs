@@ -1,12 +1,8 @@
-use std::time::Duration;
-
 use crate::{
     bot::TetrisAction,
     game::{multiplayer::MultiplayerGame, resources::Resources},
     network::messages::{GameResult, frame_line, game_start_line},
 };
-
-pub(super) const TICK_INTERVAL: Duration = Duration::from_nanos(16_666_667);
 
 #[derive(Clone, Copy)]
 pub(super) enum Outcome {

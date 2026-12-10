@@ -3,7 +3,7 @@ use std::{
     net::{TcpListener, TcpStream},
     path::Path,
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use p5_tetris::{
@@ -64,12 +64,14 @@ fn register_and_read_leaderboard() {
     server.join().unwrap();
 }
 
-struct BoardCheck;
+struct BoardCheck {
+    timing_samples: usize,
+}
 
 impl BotStrategy for BoardCheck {
     fn new(resources: &Resources) -> Self {
         assert_eq!(resources.config.random_seed, [5; 16]);
-        Self
+        Self { timing_samples: 0 }
     }
 
     fn choose_move(&self, game: &Game, opponent: Option<&Game>) -> TetrisAction {
@@ -78,11 +80,21 @@ impl BotStrategy for BoardCheck {
         assert_eq!(piece.origin().x, 4);
         let opponent = opponent.unwrap();
         if opponent.dead().occupied(4, 0) {
+            assert_eq!(self.timing_samples, 2);
             TetrisAction::R
         } else {
+            assert_eq!(self.timing_samples, 1);
             assert_eq!(opponent.active().unwrap().kind(), PieceKind::Z);
             TetrisAction::L
         }
+    }
+
+    fn observe_network(&mut self, _: Instant, rtt: Option<Duration>) {
+        // The search budget gets a TCP timing sample before each move.
+        if cfg!(any(target_os = "linux", target_os = "macos")) {
+            assert!(rtt.is_some());
+        }
+        self.timing_samples += 1;
     }
 }
 

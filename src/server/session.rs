@@ -6,11 +6,15 @@ use std::{
 
 use mio::{Events, Poll, Token};
 
-use crate::{bot::TetrisAction, game::resources::Resources, network::messages};
+use crate::{
+    bot::TetrisAction,
+    game::resources::Resources,
+    network::{TICK_INTERVAL, messages},
+};
 
 use super::{
     connection::Connection,
-    game::{Match, Outcome, TICK_INTERVAL, outcome_for_missing},
+    game::{Match, Outcome, outcome_for_missing},
 };
 
 pub(super) struct Session {

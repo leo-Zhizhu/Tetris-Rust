@@ -1,9 +1,36 @@
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Instant,
+};
 
-use super::{TetrisAction, locked_score};
+use super::{TetrisAction, scoring::score_landing};
 use crate::game::{board::DeadPiece, piece::ActivePiece, resources::GameConfig, step_piece};
 
 pub const ACTIONS: [TetrisAction; 7] = TetrisAction::ALL;
+
+#[derive(Clone, Copy)]
+pub struct SearchLimits {
+    pub max_depth: usize,
+    pub deadline: Option<Instant>,
+}
+
+impl Default for SearchLimits {
+    fn default() -> Self {
+        Self {
+            max_depth: 300,
+            deadline: None,
+        }
+    }
+}
+
+impl SearchLimits {
+    pub(super) fn expired(&self) -> bool {
+        match self.deadline {
+            Some(deadline) => Instant::now() >= deadline,
+            None => false,
+        }
+    }
+}
 
 pub struct SearchContext {
     pub board: DeadPiece,
@@ -51,6 +78,19 @@ impl SearchWorker {
         config: &GameConfig,
         first_action: TetrisAction,
     ) -> Option<SearchResult> {
+        self.search_with_limits(context, config, first_action, SearchLimits::default())
+    }
+
+    pub fn search_with_limits(
+        &mut self,
+        context: &SearchContext,
+        config: &GameConfig,
+        first_action: TetrisAction,
+        limits: SearchLimits,
+    ) -> Option<SearchResult> {
+        if limits.max_depth == 0 || limits.expired() {
+            return None;
+        }
         self.nodes.clear();
         self.visited.clear();
         self.scores.clear();
@@ -66,6 +106,9 @@ impl SearchWorker {
             self.consider_landing(context, &first_piece, None, first_action, 1, &mut best);
             return best;
         }
+        if limits.max_depth == 1 {
+            return None;
+        }
         self.visited.insert(Self::state_key(&first_piece));
         self.nodes.push(SearchNode {
             piece: first_piece,
@@ -75,7 +118,7 @@ impl SearchWorker {
         });
 
         let mut next = 0;
-        while next < self.nodes.len() {
+        while next < self.nodes.len() && !limits.expired() {
             let piece = self.nodes[next].piece.clone();
             let frames = self.nodes[next].frames + 1;
             for action in ACTIONS {
@@ -83,7 +126,7 @@ impl SearchWorker {
                 let locked = step_piece(&mut moved, &context.board, config, action.into());
                 if locked {
                     self.consider_landing(context, &moved, Some(next), action, frames, &mut best);
-                } else if frames < 300 && self.nodes.len() < 20000 {
+                } else if frames < limits.max_depth && self.nodes.len() < 20000 {
                     let key = Self::state_key(&moved);
                     if self.visited.insert(key) {
                         self.nodes.push(SearchNode {
@@ -124,7 +167,7 @@ impl SearchWorker {
         let score = match self.scores.get(&key) {
             Some(score) => *score,
             None => {
-                let score = locked_score(piece, &context.board);
+                let score = score_landing(piece, &context.board);
                 self.scores.insert(key, score);
                 score
             }

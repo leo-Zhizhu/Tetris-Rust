@@ -15,14 +15,17 @@ use tokio::{
 };
 
 use super::{
-    game::{Match, Outcome, TICK_INTERVAL, outcome_for_missing},
+    game::{Match, Outcome, outcome_for_missing},
     leaderboard::{self, Leaderboard, Record},
     lines::Lines,
 };
 use crate::{
     bot::TetrisAction,
     game::resources::Resources,
-    network::messages::{self, ERR, LobbyCommand, OK, QUEUING},
+    network::{
+        TICK_INTERVAL,
+        messages::{self, ERR, LobbyCommand, OK, QUEUING},
+    },
 };
 
 #[derive(Default)]

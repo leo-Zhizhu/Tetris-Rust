@@ -1,9 +1,17 @@
 use std::{env, io, path::Path, process};
 
-use p5_tetris::{bot::GreedyDropBot, network::client::Client};
+use p5_tetris::{
+    bot::{BotStrategy, GreedyDrop, JustInTimeSearch, MatchBot},
+    network::client::{Client, GameConnection, GameResult},
+};
 
 fn invalid_args() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, "invalid arguments")
+}
+
+fn play<S: BotStrategy>(game: GameConnection, resources: &Path) -> io::Result<GameResult> {
+    let bot = MatchBot::<S>::for_seeded_player(resources, game.player(), game.seed());
+    game.play(bot)
 }
 
 fn run() -> io::Result<()> {
@@ -15,10 +23,16 @@ fn run() -> io::Result<()> {
     let command = args.next().ok_or_else(invalid_args)?;
     let mut username = None;
     let mut resources = None;
+    let mut use_jit = false;
     while let Some(flag) = args.next() {
         match flag.as_str() {
             "--username" => username = Some(args.next().ok_or_else(invalid_args)?),
             "--resources" => resources = Some(args.next().ok_or_else(invalid_args)?),
+            "--bot" if command == "matchmake" => match args.next().as_deref() {
+                Some("greedy") => use_jit = false,
+                Some("jit") => use_jit = true,
+                _ => return Err(invalid_args()),
+            },
             _ => return Err(invalid_args()),
         }
     }
@@ -40,9 +54,13 @@ fn run() -> io::Result<()> {
             let username = username.ok_or_else(invalid_args)?;
             let resources = resources.ok_or_else(invalid_args)?;
             let game = Client::connect(&server)?.matchmake(&username)?;
-            let bot =
-                GreedyDropBot::for_seeded_player(Path::new(&resources), game.player(), game.seed());
-            println!("{}", game.play(bot)?.as_str());
+            let resources = Path::new(&resources);
+            let result = if use_jit {
+                play::<JustInTimeSearch>(game, resources)?
+            } else {
+                play::<GreedyDrop>(game, resources)?
+            };
+            println!("{}", result.as_str());
         }
         _ => return Err(invalid_args()),
     }

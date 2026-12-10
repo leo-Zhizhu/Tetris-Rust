@@ -1,9 +1,9 @@
-use std::{path::Path, sync::Arc};
+use std::{path::Path, sync::Arc, time::Instant};
 
 use p5_tetris::{
     bot::{
         TetrisAction,
-        search::{ACTIONS, SearchContext, SearchWorker, choose_result},
+        search::{ACTIONS, SearchContext, SearchLimits, SearchWorker, choose_result},
         simulation::SimulationControl,
     },
     dead_piece::DeadPiece,
@@ -39,6 +39,22 @@ fn counterclockwise_shortcut() {
     }
     let best = choose_result(results).unwrap();
     assert_eq!(best.actions, vec![TetrisAction::W, TetrisAction::H]);
+
+    // A one-action search cannot find the rotate-then-drop path. Two actions can.
+    let mut limits = SearchLimits {
+        max_depth: 1,
+        deadline: None,
+    };
+    assert!(
+        worker
+            .search_with_limits(&context, &resources.config, TetrisAction::W, limits)
+            .is_none()
+    );
+    limits.max_depth = 2;
+    let best = worker
+        .search_with_limits(&context, &resources.config, TetrisAction::W, limits)
+        .unwrap();
+    assert_eq!(best.actions, [TetrisAction::W, TetrisAction::H]);
 }
 
 #[test]
@@ -190,6 +206,15 @@ fn parallel_search_matches_sequential() {
 
     let pool = SimulationControl::new(Arc::clone(&resources));
     assert_eq!(pool.search(Arc::clone(&context)), expected);
+    // An expired deadline skips the work but still drains all replies from the pool.
+    let expired = SearchLimits {
+        max_depth: 10,
+        deadline: Some(Instant::now()),
+    };
+    assert!(
+        pool.search_with_limits(Arc::clone(&context), expired)
+            .is_none()
+    );
     assert_eq!(pool.search(context), expected);
     drop(pool);
 }

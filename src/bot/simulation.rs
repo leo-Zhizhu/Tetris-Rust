@@ -3,12 +3,15 @@ use std::{
     thread::{self, JoinHandle},
 };
 
-use super::search::{ACTIONS, SearchContext, SearchResult, SearchWorker, choose_result};
+use super::search::{
+    ACTIONS, SearchContext, SearchLimits, SearchResult, SearchWorker, choose_result,
+};
 use crate::game::resources::Resources;
 
 struct Job {
     number: usize,
     context: Arc<SearchContext>,
+    limits: SearchLimits,
 }
 
 struct JobResult {
@@ -44,7 +47,12 @@ impl SimulationControl {
                         Ok(job) => job,
                         Err(_) => break,
                     };
-                    let best = search.search(&job.context, &resources.config, ACTIONS[job.number]);
+                    let best = search.search_with_limits(
+                        &job.context,
+                        &resources.config,
+                        ACTIONS[job.number],
+                        job.limits,
+                    );
                     results
                         .send(JobResult {
                             number: job.number,
@@ -62,6 +70,14 @@ impl SimulationControl {
     }
 
     pub fn search(&self, context: Arc<SearchContext>) -> Option<SearchResult> {
+        self.search_with_limits(context, SearchLimits::default())
+    }
+
+    pub fn search_with_limits(
+        &self,
+        context: Arc<SearchContext>,
+        limits: SearchLimits,
+    ) -> Option<SearchResult> {
         let mut results = Vec::new();
         for number in 0..ACTIONS.len() {
             results.push(None);
@@ -71,6 +87,7 @@ impl SimulationControl {
                 .send(Job {
                     number,
                     context: Arc::clone(&context),
+                    limits,
                 })
                 .unwrap();
         }

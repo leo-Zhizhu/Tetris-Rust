@@ -19,7 +19,7 @@ use super::{
     connection::Connection,
     game::Outcome,
     leaderboard::{self, Leaderboard},
-    process,
+    process::{ProcessIpc, Workers},
     session::Session,
 };
 
@@ -118,8 +118,30 @@ pub fn run_processes(
     trace_dir: PathBuf,
     max_ticks: usize,
 ) -> io::Result<()> {
+    run_processes_with_ipc(
+        address,
+        resource_dir,
+        trace_dir,
+        max_ticks,
+        ProcessIpc::Stdio,
+    )
+}
+
+pub fn run_processes_with_ipc(
+    address: SocketAddr,
+    resource_dir: PathBuf,
+    trace_dir: PathBuf,
+    max_ticks: usize,
+    ipc: ProcessIpc,
+) -> io::Result<()> {
     let resources = Resources::load(&resource_dir);
-    run_lobby(address, resources, trace_dir, max_ticks, Some(resource_dir))
+    run_lobby(
+        address,
+        resources,
+        trace_dir,
+        max_ticks,
+        Some((resource_dir, ipc)),
+    )
 }
 
 fn run_lobby(
@@ -127,9 +149,9 @@ fn run_lobby(
     resources: Resources,
     trace_dir: PathBuf,
     max_ticks: usize,
-    process_resources: Option<PathBuf>,
+    process_config: Option<(PathBuf, ProcessIpc)>,
 ) -> io::Result<()> {
-    let mut workers = process::Workers::default();
+    let mut processes = process_config.map(|(directory, ipc)| (directory, Workers::new(ipc)));
     fs::create_dir_all(&trace_dir)?;
     let leaderboard_path = PathBuf::from("leaderboard.json");
     let mut lobby = Lobby {
@@ -155,17 +177,18 @@ fn run_lobby(
     let mut events = Events::with_capacity(256);
 
     loop {
-        let timeout = if workers.is_empty() {
-            None
-        } else {
-            Some(std::time::Duration::from_millis(20))
+        let timeout = match &processes {
+            Some((_, workers)) if !workers.is_empty() => Some(std::time::Duration::from_millis(20)),
+            _ => None,
         };
         match poll.poll(&mut events, timeout) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) => return Err(error),
         }
-        workers.collect(|names, outcome| lobby.record_match(names, outcome));
+        if let Some((_, workers)) = &mut processes {
+            workers.collect(|names, outcome| lobby.record_match(names, outcome));
+        }
         for result in results.try_iter() {
             lobby.finish_match(result);
         }
@@ -247,7 +270,7 @@ fn run_lobby(
             let names = [first, second];
             let trace_path = trace_dir.join(format!("{epoch}-{next_game}.txt"));
             next_game += 1;
-            if let Some(directory) = &process_resources {
+            if let Some((directory, workers)) = &mut processes {
                 if let Err(error) = workers.spawn(
                     [first_socket, second_socket],
                     names.clone(),
