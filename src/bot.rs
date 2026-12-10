@@ -5,22 +5,36 @@ use std::{
 
 use crate::game::{Game, action::Action, resources::Resources};
 
+mod attack;
 mod greedy_drop;
 mod hard_drop;
+mod jitter;
 mod just_in_time;
+mod lag;
+mod lookahead;
 mod match_bot;
 mod path_search;
+mod placement;
+mod registry;
+mod rotate;
 mod scoring;
 pub mod search;
 pub mod simulation;
+mod switch;
 
+pub use attack::Attack;
 pub use greedy_drop::GreedyDrop;
 pub use hard_drop::HardDrop;
+pub use jitter::Jitter;
 pub use just_in_time::JustInTimeSearch;
+pub use lag::Lag;
+pub use lookahead::Lookahead;
 pub use match_bot::MatchBot;
-// PathSearchBot owns a single-player game and is already a concrete bot type.
 pub use path_search::{PathSearch, PathSearchBot};
+pub use registry::BotKind;
+pub use rotate::Rotate;
 pub use scoring::board_score;
+pub use switch::Switch;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -89,7 +103,6 @@ pub trait BotStrategy {
 
     fn observe_network(&mut self, _received_at: Instant, _rtt: Option<Duration>) {}
 }
-
 
 pub type HardDropBot = MatchBot<HardDrop>;
 pub type GreedyDropBot = MatchBot<GreedyDrop>;

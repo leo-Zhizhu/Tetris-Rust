@@ -1,29 +1,8 @@
 use std::path::Path;
 
 use p5_tetris::{
-    dead_piece::DeadPiece,
-    game::Game,
-    input::{Action, parse_actions},
-    piece::PieceKind,
-    resources::Resources,
+    dead_piece::DeadPiece, game::Game, input::Action, piece::PieceKind, resources::Resources,
 };
-
-#[test]
-fn input_and_whitespace() {
-    let actions = parse_actions(b"C W\nL R\tD H E\n").unwrap();
-    assert_eq!(
-        actions,
-        [
-            Action::RotateClockwise,
-            Action::RotateCounterclockwise,
-            Action::Left,
-            Action::Right,
-            Action::SoftDrop,
-            Action::HardDrop,
-            Action::Wait,
-        ]
-    );
-}
 
 #[test]
 fn gravity_and_lock() {
@@ -64,27 +43,17 @@ fn rows_clear() {
     let mut board = DeadPiece::from_grid(&grid);
     assert_eq!(board.clear_full_rows(), 2);
 
-    let mut actual = Vec::new();
-    for row in 0..6 {
-        let mut text = String::new();
-        for column in 0..10 {
-            if board.occupied(column, row) {
-                text.push('o');
-            } else {
-                text.push('.');
-            }
+    let expected = [
+        "o.........",
+        "..o.......",
+        "....o.....",
+        ".....o....",
+        "..........",
+        "..........",
+    ];
+    for (row, text) in expected.iter().enumerate() {
+        for (column, byte) in text.bytes().enumerate() {
+            assert_eq!(board.occupied(column, row), byte == b'o');
         }
-        actual.push(text);
     }
-    assert_eq!(
-        actual,
-        [
-            "o.........",
-            "..o.......",
-            "....o.....",
-            ".....o....",
-            "..........",
-            "..........",
-        ]
-    );
 }

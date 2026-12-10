@@ -44,6 +44,10 @@ impl Game {
         self.active.as_ref()
     }
 
+    pub(crate) fn next_piece(&self) -> ActivePiece {
+        self.spawn_piece(self.bag.peek_next())
+    }
+
     pub fn dead(&self) -> &DeadPiece {
         &self.dead
     }
@@ -91,13 +95,16 @@ impl Game {
     }
 
     fn spawn_current(&mut self) {
-        let kind = *self.bag.cur();
-        self.active = Some(ActivePiece::spawn(
+        self.active = Some(self.spawn_piece(*self.bag.cur()));
+    }
+
+    fn spawn_piece(&self, kind: PieceKind) -> ActivePiece {
+        ActivePiece::spawn(
             kind,
             self.resources.definition(kind).clone(),
             self.resources.config.width,
             self.resources.config.height,
-        ));
+        )
     }
 }
 

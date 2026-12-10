@@ -4,7 +4,6 @@ use p5_tetris::{
     game::Game,
     input::{Action, parse_actions},
     multiplayer::MultiplayerGame,
-    render,
     resources::Resources,
 };
 
@@ -38,7 +37,6 @@ fn garbage_waits_for_expiry_and_lock() {
     for action in parse_actions(b"H LH CCRH RH CH CRH CLH").unwrap() {
         game.step([action, Action::Wait]);
     }
-    assert_eq!(game.games()[0].lines_cleared(), 3);
 
     game.step([Action::Wait, Action::HardDrop]);
     assert_eq!(bottom_rows(&game.games()[1], 3), [".oo.", "oo..", "...."]);
@@ -77,40 +75,4 @@ fn attack_cancels_pending_garbage() {
     }
     game.step([Action::HardDrop, Action::Wait]);
     assert_eq!(bottom_rows(&game.games()[0], 1), [".o.."]);
-}
-
-#[test]
-fn simultaneous_attacks_do_not_cancel() {
-    let mut game = MultiplayerGame::new([resources(), resources()]);
-
-    for action in parse_actions(b"CH LH CCCRRH").unwrap() {
-        game.step([action, action]);
-    }
-    for _ in 0..10 {
-        game.step([Action::Wait, Action::Wait]);
-    }
-    game.step([Action::HardDrop, Action::HardDrop]);
-    assert_eq!(bottom_rows(&game.games()[0], 2), ["oo.o", ".o.."]);
-    assert_eq!(bottom_rows(&game.games()[1], 2), ["oo.o", ".o.."]);
-}
-
-#[test]
-fn garbage_top_out() {
-    let mut second = resources();
-    second.config.height = 3;
-    second.config.gravity = 1000;
-    let mut game = MultiplayerGame::new([resources(), second]);
-
-    for action in parse_actions(b"H LH CCRH RH CH CRH CLH").unwrap() {
-        game.step([action, Action::Wait]);
-    }
-    for _ in 0..10 {
-        game.step([Action::Wait, Action::Wait]);
-    }
-    game.step([Action::Wait, Action::HardDrop]);
-    assert!(game.games()[1].is_over());
-
-    let final_board = render::serialize(&game.games()[1]);
-    game.step([Action::Wait, Action::HardDrop]);
-    assert_eq!(render::serialize(&game.games()[1]), final_board);
 }

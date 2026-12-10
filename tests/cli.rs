@@ -53,12 +53,9 @@ fn supplied_multiplayer_input() {
     ];
     for name in cases {
         let text = fs::read_to_string(format!("cli-tests/multi-player/{name}.txt")).unwrap();
-        let mut lines = Vec::new();
-        for line in text.lines() {
-            lines.push(line);
-        }
-        fs::write("target/multi-player-1.txt", lines[0]).unwrap();
-        fs::write("target/multi-player-2.txt", lines[lines.len() - 1]).unwrap();
+        let mut lines = text.lines();
+        fs::write("target/multi-player-1.txt", lines.next().unwrap()).unwrap();
+        fs::write("target/multi-player-2.txt", lines.next_back().unwrap()).unwrap();
         let output = Command::new("./target/release/p5_tetris")
             .args([
                 "--resources",

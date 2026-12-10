@@ -1,8 +1,8 @@
-use std::{net::TcpStream, time::Duration};
+use std::{os::fd::AsRawFd, time::Duration};
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(super) fn round_trip_time(stream: &TcpStream) -> Option<Duration> {
-    use std::{mem, os::fd::AsRawFd, ptr};
+pub(super) fn round_trip_time(stream: &impl AsRawFd) -> Option<Duration> {
+    use std::{mem, ptr};
 
     #[cfg(target_os = "linux")]
     let (option, mut info) = (libc::TCP_INFO, unsafe { mem::zeroed::<libc::tcp_info>() });
@@ -32,6 +32,6 @@ pub(super) fn round_trip_time(stream: &TcpStream) -> Option<Duration> {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub(super) fn round_trip_time(_: &TcpStream) -> Option<Duration> {
+pub(super) fn round_trip_time(_: &impl AsRawFd) -> Option<Duration> {
     None
 }

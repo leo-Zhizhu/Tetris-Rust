@@ -1,3 +1,4 @@
+pub(crate) mod async_client;
 pub mod client;
 mod latency;
 pub(crate) mod messages;

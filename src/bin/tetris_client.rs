@@ -1,17 +1,13 @@
 use std::{env, io, path::Path, process};
 
 use p5_tetris::{
-    bot::{BotStrategy, GreedyDrop, JustInTimeSearch, MatchBot},
-    network::client::{Client, GameConnection, GameResult},
+    bot::BotKind,
+    game::resources::Resources,
+    network::client::{Client, instance_username},
 };
 
 fn invalid_args() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, "invalid arguments")
-}
-
-fn play<S: BotStrategy>(game: GameConnection, resources: &Path) -> io::Result<GameResult> {
-    let bot = MatchBot::<S>::for_seeded_player(resources, game.player(), game.seed());
-    game.play(bot)
 }
 
 fn run() -> io::Result<()> {
@@ -23,16 +19,25 @@ fn run() -> io::Result<()> {
     let command = args.next().ok_or_else(invalid_args)?;
     let mut username = None;
     let mut resources = None;
-    let mut use_jit = false;
+    let mut kind = BotKind::Greedy;
     while let Some(flag) = args.next() {
         match flag.as_str() {
-            "--username" => username = Some(args.next().ok_or_else(invalid_args)?),
+            "--username" if username.is_none() => {
+                username = Some(args.next().ok_or_else(invalid_args)?);
+            }
+            "--instance" if username.is_none() && command != "leaderboard" => {
+                let namespace = args.next().ok_or_else(invalid_args)?;
+                let index = args.next().ok_or_else(invalid_args)?;
+                username = Some(instance_username(
+                    &namespace,
+                    index.parse().map_err(|_| invalid_args())?,
+                )?);
+            }
             "--resources" => resources = Some(args.next().ok_or_else(invalid_args)?),
-            "--bot" if command == "matchmake" => match args.next().as_deref() {
-                Some("greedy") => use_jit = false,
-                Some("jit") => use_jit = true,
-                _ => return Err(invalid_args()),
-            },
+            "--bot" if command == "matchmake" => {
+                let name = args.next().ok_or_else(invalid_args)?;
+                kind = BotKind::from_name(&name).ok_or_else(invalid_args)?;
+            }
             _ => return Err(invalid_args()),
         }
     }
@@ -55,11 +60,8 @@ fn run() -> io::Result<()> {
             let resources = resources.ok_or_else(invalid_args)?;
             let game = Client::connect(&server)?.matchmake(&username)?;
             let resources = Path::new(&resources);
-            let result = if use_jit {
-                play::<JustInTimeSearch>(game, resources)?
-            } else {
-                play::<GreedyDrop>(game, resources)?
-            };
+            let mut bot = kind.build(&Resources::load(resources), game.player(), game.seed());
+            let result = game.play_bot(&mut *bot)?;
             println!("{}", result.as_str());
         }
         _ => return Err(invalid_args()),

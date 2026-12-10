@@ -4,10 +4,33 @@ use crate::{
     network::messages::{GameResult, frame_line, game_start_line},
 };
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(super) enum Outcome {
     Winner(usize),
     Draw,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum EndReason {
+    TopOut,
+    TickCap,
+    Disconnect,
+}
+
+impl EndReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::TopOut => "top_out",
+            Self::TickCap => "tick_cap",
+            Self::Disconnect => "disconnect",
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct MatchEnd {
+    pub outcome: Outcome,
+    pub reason: EndReason,
 }
 
 impl Outcome {
@@ -53,19 +76,26 @@ impl Match {
         game_start_line(player, self.seed)
     }
 
-    pub fn step(&mut self, actions: [TetrisAction; 2]) -> (String, Option<Outcome>) {
+    pub fn step(&mut self, actions: [TetrisAction; 2]) -> (String, Option<MatchEnd>) {
         self.game.step([actions[0].into(), actions[1].into()]);
         self.trace[0].push(actions[0] as u8 as char);
         self.trace[1].push(actions[1] as u8 as char);
         let frame = frame_line(self.tick, actions);
         self.tick += 1;
         let outcome = if self.tick == self.max_ticks {
-            Some(Outcome::Draw)
+            Some(MatchEnd {
+                outcome: Outcome::Draw,
+                reason: EndReason::TickCap,
+            })
         } else {
             outcome_for_missing([
                 self.game.games()[0].is_over(),
                 self.game.games()[1].is_over(),
             ])
+            .map(|outcome| MatchEnd {
+                outcome,
+                reason: EndReason::TopOut,
+            })
         };
         (frame, outcome)
     }

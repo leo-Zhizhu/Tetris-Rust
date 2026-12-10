@@ -3,6 +3,7 @@ use std::{
     error::Error,
     fs,
     io::{self, Write},
+    path::{Path, PathBuf},
     process,
 };
 
@@ -19,20 +20,16 @@ use p5_tetris::{
         render,
     },
 };
-use std::path::{Path, PathBuf};
-
 fn read_actions(path: &Path) -> Result<Vec<Action>, &'static str> {
     let bytes = fs::read(path).map_err(|_| "invalid input")?;
     parse_actions(&bytes)
 }
 
 fn make_bot(name: &str, config: &Path, player: usize) -> Result<Box<dyn MultiPlayerBot>, String> {
-    if name == "good-bot" {
-        Ok(Box::new(GreedyDropBot::for_player(config, player)))
-    } else if name == "bad-bot" {
-        Ok(Box::new(HardDropBot::new(config)))
-    } else {
-        Err("invalid input".into())
+    match name {
+        "good-bot" => Ok(Box::new(GreedyDropBot::for_player(config, player))),
+        "bad-bot" => Ok(Box::new(HardDropBot::new(config))),
+        _ => Err("invalid input".into()),
     }
 }
 
@@ -48,7 +45,7 @@ fn trace_match(
     let mut game = MultiplayerGame::new(std::array::from_fn(|_| Resources::load(config)));
     let mut traces = [Vec::new(), Vec::new()];
     while !game.games().iter().any(Game::is_over) {
-        let actions = bots.each_ref().map(|bot| bot.get_move());
+        let actions = [bots[0].get_move(), bots[1].get_move()];
         game.step(actions.map(Into::into));
         for i in 0..2 {
             bots[i].update_with(&actions);
@@ -94,11 +91,9 @@ fn run() -> Result<(), Box<dyn Error>> {
                 if game.games().iter().any(Game::is_over) {
                     break;
                 }
-                game.step(
-                    traces
-                        .each_ref()
-                        .map(|trace| trace.get(frame).copied().unwrap_or(Action::Wait)),
-                );
+                let first = traces[0].get(frame).copied().unwrap_or(Action::Wait);
+                let second = traces[1].get(frame).copied().unwrap_or(Action::Wait);
+                game.step([first, second]);
             }
             render::serialize_multiplayer(game.games())
         }

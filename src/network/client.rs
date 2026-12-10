@@ -38,6 +38,13 @@ fn check_username(username: &str) -> io::Result<()> {
     Ok(())
 }
 
+pub fn instance_username(namespace: &str, index: u32) -> io::Result<String> {
+    check_username(namespace)?;
+    let username = format!("{namespace}-{index}");
+    check_username(&username)?;
+    Ok(username)
+}
+
 impl Client {
     pub fn connect(server_addr: &str) -> io::Result<Self> {
         let stream = TcpStream::connect(server_addr)?;
@@ -104,7 +111,11 @@ impl GameConnection {
         self.seed
     }
 
-    pub fn play<B: MultiPlayerBot>(mut self, mut bot: B) -> io::Result<GameResult> {
+    pub fn play<B: MultiPlayerBot>(self, mut bot: B) -> io::Result<GameResult> {
+        self.play_bot(&mut bot)
+    }
+
+    pub fn play_bot(mut self, bot: &mut dyn MultiPlayerBot) -> io::Result<GameResult> {
         let mut tick = 0;
         bot.observe_network(self.started_at, round_trip_time(self.stream.get_ref()));
         loop {

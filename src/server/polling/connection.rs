@@ -2,51 +2,43 @@ use std::{
     collections::VecDeque,
     io::{self, Read, Write},
     net::Shutdown,
+    os::fd::{AsRawFd, RawFd},
 };
 
 use mio::{Interest, Registry, Token, net::TcpStream};
 
-use super::lines::Lines;
+use crate::server::line_decoder::LineDecoder;
 
-pub(super) struct Connection {
+pub(in crate::server) struct Connection {
     socket: TcpStream,
-    lines: Lines,
+    lines: LineDecoder,
     output: VecDeque<u8>,
     watching_write: bool,
     write_closed: bool,
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-pub(super) struct Transfer {
-    pub fd: std::os::fd::RawFd,
-    lines: Lines,
-    output: VecDeque<u8>,
-}
-
 impl Connection {
-    pub fn transfer(&mut self) -> Transfer {
-        use std::os::fd::AsRawFd;
-        Transfer {
-            fd: self.socket.as_raw_fd(),
-            lines: std::mem::take(&mut self.lines),
-            output: std::mem::take(&mut self.output),
-        }
+    pub fn socket_fd(&self) -> RawFd {
+        self.socket.as_raw_fd()
     }
 
-    pub unsafe fn from_transfer(state: Transfer) -> io::Result<Self> {
-        use std::os::fd::FromRawFd;
-        let socket = unsafe { std::net::TcpStream::from_raw_fd(state.fd) };
-        socket.set_nonblocking(true)?;
-        let mut connection = Self::new(TcpStream::from_std(socket))?;
-        connection.lines = state.lines;
-        connection.output = state.output;
-        Ok(connection)
+    pub fn take_buffers(&mut self) -> (LineDecoder, VecDeque<u8>) {
+        (
+            std::mem::take(&mut self.lines),
+            std::mem::take(&mut self.output),
+        )
     }
+
+    pub fn restore_buffers(&mut self, lines: LineDecoder, output: VecDeque<u8>) {
+        self.lines = lines;
+        self.output = output;
+    }
+
     pub fn new(socket: TcpStream) -> io::Result<Self> {
         socket.set_nodelay(true)?;
         Ok(Self {
             socket,
-            lines: Lines::default(),
+            lines: LineDecoder::default(),
             output: VecDeque::new(),
             watching_write: false,
             write_closed: false,

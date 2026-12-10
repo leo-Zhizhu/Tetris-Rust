@@ -1,10 +1,10 @@
 #[derive(Default, serde::Serialize, serde::Deserialize)]
-pub(super) struct Lines {
+pub(super) struct LineDecoder {
     partial: Vec<u8>,
     discard_line: bool,
 }
 
-impl Lines {
+impl LineDecoder {
     pub fn read(&mut self, bytes: &[u8], lines: &mut Vec<String>) {
         for &byte in bytes {
             if byte == b'\n' {

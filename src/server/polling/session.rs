@@ -1,6 +1,5 @@
 use std::{
-    fs, io,
-    path::Path,
+    io,
     time::{Duration, Instant},
 };
 
@@ -13,14 +12,30 @@ use crate::{
 };
 
 use super::{
+    super::{
+        match_state::{EndReason, Match, MatchEnd, Outcome, outcome_for_missing},
+        metrics::MatchFiles,
+        tick_stats::TickStats,
+    },
     connection::Connection,
-    game::{Match, Outcome, outcome_for_missing},
 };
 
-pub(super) struct Session {
+pub(in crate::server) struct Session {
     peers: [Option<Connection>; 2],
     poll: Poll,
     events: Events,
+}
+
+pub(in crate::server) struct FinishedGame {
+    pub end: MatchEnd,
+    game: Match,
+    stats: Option<TickStats>,
+}
+
+impl FinishedGame {
+    pub fn write_files(self, files: &MatchFiles) {
+        files.write(self.game, self.stats);
+    }
 }
 
 impl Session {
@@ -43,27 +58,39 @@ impl Session {
         &mut self,
         resources: &Resources,
         max_ticks: usize,
-        trace_path: &Path,
-    ) -> io::Result<Outcome> {
+        track_ticks: bool,
+    ) -> io::Result<FinishedGame> {
         let mut game = Match::new(resources, max_ticks);
         for player in 0..2 {
             self.send(player, &game.start_message(player));
         }
+        let mut stats = track_ticks.then(TickStats::default);
         let mut slots = [None, None];
-        let mut deadline = Instant::now() + TICK_INTERVAL;
+        let mut woke = Instant::now();
+        let mut deadline = woke + TICK_INTERVAL;
 
-        let outcome = loop {
+        let end = loop {
+            let now = if woke < deadline {
+                Instant::now()
+            } else {
+                woke
+            };
             if let Some(outcome) =
                 outcome_for_missing([self.peers[0].is_none(), self.peers[1].is_none()])
             {
-                break outcome;
+                break MatchEnd {
+                    outcome,
+                    reason: EndReason::Disconnect,
+                };
             }
-            let now = Instant::now();
             if now < deadline {
-                self.poll_io(deadline - now, Some(&mut slots))?;
+                woke = self.poll_io(deadline - now, Some(&mut slots))?;
                 continue;
             }
 
+            if let Some(stats) = &mut stats {
+                stats.record(now);
+            }
             let first = slots[0].take().unwrap_or(TetrisAction::E);
             let second = slots[1].take().unwrap_or(TetrisAction::E);
             let (frame, outcome) = game.step([first, second]);
@@ -73,25 +100,27 @@ impl Session {
                 break outcome;
             }
             deadline += TICK_INTERVAL;
-            // Give ready sockets a turn even if the game is catching up.
-            self.poll_io(Duration::ZERO, Some(&mut slots))?;
+            woke = self.poll_io(Duration::ZERO, Some(&mut slots))?;
         };
 
-        if let Err(error) = fs::write(trace_path, game.trace()) {
-            eprintln!("could not write game trace: {error}");
+        if let Err(error) = self.send_game_over(end.outcome) {
+            for peer in &mut self.peers {
+                if peer.as_ref().is_some_and(|peer| peer.pending_bytes() > 0) {
+                    *peer = None;
+                }
+            }
+            eprintln!("could not send game over: {error}");
         }
-        Ok(outcome)
+        Ok(FinishedGame { end, game, stats })
     }
 
-    pub fn finish(&mut self, outcome: Outcome) -> io::Result<()> {
+    fn send_game_over(&mut self, outcome: Outcome) -> io::Result<()> {
         for player in 0..2 {
             self.send(player, &outcome.message(player));
         }
 
-        // Deliver the result before closing. The client may send one last
-        // INPUT in response to the final FRAME while it reads the result.
         let deadline = Instant::now() + Duration::from_secs(1);
-        while self.peers.iter().any(Option::is_some) {
+        loop {
             for peer in &mut self.peers {
                 if let Some(connection) = peer {
                     if connection.finish_writing().is_err() {
@@ -100,7 +129,26 @@ impl Session {
                 }
             }
             let now = Instant::now();
-            if now >= deadline || self.peers.iter().all(Option::is_none) {
+            if self
+                .peers
+                .iter()
+                .flatten()
+                .all(|peer| peer.pending_bytes() == 0)
+            {
+                return Ok(());
+            }
+            if now >= deadline {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            self.poll_io(deadline - now, None)?;
+        }
+    }
+
+    pub fn drain(&mut self) -> io::Result<()> {
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while self.peers.iter().any(Option::is_some) {
+            let now = Instant::now();
+            if now >= deadline {
                 break;
             }
             self.poll_io(deadline - now, None)?;
@@ -123,10 +171,12 @@ impl Session {
         &mut self,
         timeout: Duration,
         mut slots: Option<&mut [Option<TetrisAction>; 2]>,
-    ) -> io::Result<()> {
-        match self.poll.poll(&mut self.events, Some(timeout)) {
+    ) -> io::Result<Instant> {
+        let polled = self.poll.poll(&mut self.events, Some(timeout));
+        let woke = Instant::now();
+        match polled {
             Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => return Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => return Ok(woke),
             Err(error) => return Err(error),
         }
         for event in &self.events {
@@ -158,6 +208,6 @@ impl Session {
                 self.peers[player] = None;
             }
         }
-        Ok(())
+        Ok(woke)
     }
 }

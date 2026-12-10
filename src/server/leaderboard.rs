@@ -1,13 +1,13 @@
-use std::{collections::HashMap, fs, io, path::Path};
+use std::{collections::HashMap, fs, io, path::PathBuf, sync::Mutex};
 
 use serde::{Deserialize, Serialize};
 
 use crate::network::messages::{leaderboard_header, leaderboard_row};
 
-use super::game::Outcome;
+use super::{match_state::Outcome, metrics::MatchInfo};
 
-#[derive(Serialize, Deserialize)]
-pub(super) struct Record {
+#[derive(Clone, Copy, Serialize, Deserialize)]
+struct Record {
     elo: i32,
     wins: u64,
     losses: u64,
@@ -15,7 +15,7 @@ pub(super) struct Record {
 }
 
 impl Record {
-    pub fn new() -> Self {
+    fn new() -> Self {
         Self {
             elo: 1000,
             wins: 0,
@@ -25,35 +25,87 @@ impl Record {
     }
 }
 
-pub(super) type Leaderboard = HashMap<String, Record>;
+pub(super) struct Leaderboard {
+    records: Mutex<HashMap<String, Record>>,
+    path: PathBuf,
+}
 
-pub(super) fn load(path: &Path) -> io::Result<Leaderboard> {
-    match fs::read(path) {
-        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(HashMap::new()),
-        Err(error) => Err(error),
+impl Leaderboard {
+    pub fn load(path: PathBuf) -> io::Result<Self> {
+        let records = match fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes)?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => HashMap::new(),
+            Err(error) => return Err(error),
+        };
+        Ok(Self {
+            records: Mutex::new(records),
+            path,
+        })
+    }
+
+    fn save(&self, records: &HashMap<String, Record>) -> io::Result<()> {
+        let temp = self.path.with_extension("tmp");
+        fs::write(&temp, serde_json::to_vec(records)?)?;
+        fs::rename(temp, &self.path)
+    }
+
+    pub fn register(&self, name: &str) -> io::Result<()> {
+        let mut records = self.records.lock().unwrap();
+        if records.contains_key(name) {
+            return Err(io::Error::other("already registered"));
+        }
+        records.insert(name.to_owned(), Record::new());
+        if let Err(error) = self.save(&records) {
+            records.remove(name);
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub fn record_result(&self, info: &MatchInfo, outcome: Outcome) {
+        let names = info.players();
+        let mut records = self.records.lock().unwrap();
+        let first = records[&names[0]];
+        let second = records[&names[1]];
+        apply_result(&mut records, names, outcome);
+        if let Err(error) = self.save(&records) {
+            *records.get_mut(&names[0]).unwrap() = first;
+            *records.get_mut(&names[1]).unwrap() = second;
+            drop(records);
+            eprintln!(
+                "leaderboard save failed for game {} ({} vs {}, {outcome:?}) at {}: {error}",
+                info.id(),
+                names[0],
+                names[1],
+                self.path.display()
+            );
+        }
+    }
+
+    pub fn elo(&self, name: &str) -> Option<i32> {
+        let records = self.records.lock().unwrap();
+        Some(records.get(name)?.elo)
+    }
+
+    pub fn response(&self) -> String {
+        let records = self.records.lock().unwrap();
+        let mut entries: Vec<_> = records.iter().collect();
+        entries.sort_by(|(a_name, a), (b_name, b)| b.elo.cmp(&a.elo).then(a_name.cmp(b_name)));
+        let mut message = leaderboard_header(entries.len());
+        for (index, (_, record)) in entries.iter().enumerate() {
+            message.push_str(&leaderboard_row(
+                index + 1,
+                record.elo,
+                record.wins,
+                record.losses,
+                record.draws,
+            ));
+        }
+        message
     }
 }
 
-pub(super) fn save(path: &Path, board: &Leaderboard) -> io::Result<()> {
-    let temp = path.with_extension("tmp");
-    fs::write(&temp, serde_json::to_vec(board)?)?;
-    fs::rename(temp, path)
-}
-
-pub(super) fn register(board: &mut Leaderboard, path: &Path, name: &str) -> io::Result<()> {
-    if board.contains_key(name) {
-        return Err(io::Error::other("already registered"));
-    }
-    board.insert(name.to_owned(), Record::new());
-    if let Err(error) = save(path, board) {
-        board.remove(name);
-        return Err(error);
-    }
-    Ok(())
-}
-
-pub(super) fn record_result(board: &mut Leaderboard, names: &[String; 2], outcome: Outcome) {
+fn apply_result(board: &mut HashMap<String, Record>, names: &[String; 2], outcome: Outcome) {
     let a = board[&names[0]].elo;
     let b = board[&names[1]].elo;
     let expected = 1.0 / (1.0 + 10.0_f64.powf((f64::from(b) - f64::from(a)) / 400.0));
@@ -72,20 +124,4 @@ pub(super) fn record_result(board: &mut Leaderboard, names: &[String; 2], outcom
             Outcome::Draw => record.draws += 1,
         }
     }
-}
-
-pub(super) fn response(board: &Leaderboard) -> String {
-    let mut entries: Vec<_> = board.iter().collect();
-    entries.sort_by(|(a_name, a), (b_name, b)| b.elo.cmp(&a.elo).then(a_name.cmp(b_name)));
-    let mut message = leaderboard_header(entries.len());
-    for (index, (_, record)) in entries.iter().enumerate() {
-        message.push_str(&leaderboard_row(
-            index + 1,
-            record.elo,
-            record.wins,
-            record.losses,
-            record.draws,
-        ));
-    }
-    message
 }

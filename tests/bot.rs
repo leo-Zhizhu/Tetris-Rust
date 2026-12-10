@@ -1,9 +1,8 @@
 use std::path::Path;
 
 use p5_tetris::{
-    bot::{PathSearchBot, SinglePlayerBot, TetrisAction},
+    bot::{BotStrategy, GreedyDrop, Jitter, Lag, PathSearchBot, SinglePlayerBot, TetrisAction},
     game::Game,
-    render,
     resources::Resources,
 };
 
@@ -24,26 +23,29 @@ fn single_player_clears_40_lines() {
 }
 
 #[test]
-fn bot_updates_follow_inputs() {
-    let mut game = Game::new(Resources::load(Path::new("resources")));
-    let mut bot = PathSearchBot::new(Path::new("resources"));
-    let mut fresh_bot = PathSearchBot::new(Path::new("resources"));
+fn slow_bots_follow_their_wait_patterns() {
+    let resources = Resources::load(Path::new("resources"));
+    let mut lag = Lag::new(&resources);
+    let mut game = Game::new(resources.clone());
+    let first = lag.choose_move(&game, None);
+    game.step(first.into());
+    lag.observe_move(first, &game);
+    let queued = GreedyDrop.choose_move(&game, None);
 
-    bot.get_move();
-    let inputs = [
-        TetrisAction::E,
-        TetrisAction::L,
-        TetrisAction::D,
-        TetrisAction::H,
-    ];
-    for action in inputs {
+    for _ in 0..11 {
+        let action = lag.choose_move(&game, None);
+        assert_eq!(action, TetrisAction::E);
         game.step(action.into());
-        bot.update_with(action);
-        fresh_bot.update_with(action);
+        lag.observe_move(action, &game);
     }
+    assert_eq!(lag.choose_move(&game, None), queued);
 
-    assert_eq!(render::serialize(bot.game()), render::serialize(&game));
-    let expected = fresh_bot.get_move();
-    assert_eq!(bot.get_move(), expected);
-    assert_eq!(bot.get_move(), expected);
+    let mut jitter = Jitter::new(&resources);
+    let mut game = Game::new(resources);
+    for expected in [false, false, false, true, false, false, true, true, true] {
+        let action = jitter.choose_move(&game, None);
+        assert_eq!(action == TetrisAction::E, expected);
+        game.step(action.into());
+        jitter.observe_move(action, &game);
+    }
 }
