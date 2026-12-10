@@ -34,7 +34,7 @@ impl BotStrategy for VersusSearch {
 
         let mut actions = self.actions.borrow_mut();
         if actions.is_empty() {
-            let deadline = Instant::now() + Duration::from_millis(8);
+            let deadline = Instant::now() + Duration::from_millis(4);
             *actions = versus_plan(game, &self.incoming, deadline).into();
         }
         actions[0]

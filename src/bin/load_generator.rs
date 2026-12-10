@@ -30,10 +30,10 @@ fn options() -> io::Result<LoadOptions> {
         seed: 1,
         duration: Duration::from_secs(1800),
         ramp: Duration::from_secs(10),
-        mean_rest: Duration::from_secs(5),
+        mean_rest: Duration::from_millis(750),
         wave_period: Duration::from_secs(120),
         queue_timeout: Duration::from_secs(30),
-        heavy_limit: 4,
+        heavy_limit: 2,
         reuse_accounts: false,
     };
     while let Some(flag) = args.next() {

@@ -7,8 +7,8 @@ use crate::{
 };
 
 const INITIAL_RTT: Duration = Duration::from_millis(4);
-const SEND_MARGIN: Duration = Duration::from_millis(1);
-const TIME_PER_EXTRA_STEP: Duration = Duration::from_millis(1);
+const SEND_MARGIN: Duration = Duration::from_millis(2);
+const TIME_PER_EXTRA_STEP: Duration = Duration::from_micros(1500);
 
 pub struct JustInTimeSearch {
     search: PathSearch,
