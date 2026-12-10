@@ -1,13 +1,16 @@
+use std::sync::Arc;
+
 use super::{
     action::Action,
     board::DeadPiece,
-    piece::{ActivePiece, PieceKind, Turn},
+    piece::{ActivePiece, PieceKind, Point, Turn},
     piece_bag::BagRandomizer,
     resources::{GameConfig, Resources},
 };
 
+#[derive(Clone)]
 pub struct Game {
-    resources: Resources,
+    resources: Arc<Resources>,
     bag: BagRandomizer<PieceKind>,
     active: Option<ActivePiece>,
     dead: DeadPiece,
@@ -21,7 +24,7 @@ impl Game {
             BagRandomizer::from_parts(PieceKind::ALL.into_iter(), resources.config.random_seed);
         let dead = DeadPiece::new(resources.config.width, resources.config.height);
         let mut game = Self {
-            resources,
+            resources: Arc::new(resources),
             bag,
             active: None,
             dead,
@@ -48,6 +51,10 @@ impl Game {
         &self.dead
     }
 
+    pub(crate) fn config(&self) -> &GameConfig {
+        &self.resources.config
+    }
+
     pub fn step(&mut self, action: Action) -> bool {
         if self.is_over() {
             return false;
@@ -55,7 +62,8 @@ impl Game {
         let piece = self.active.as_mut().expect("no active piece");
         let locked = step_piece(piece, &self.dead, &self.resources.config, action);
         if locked {
-            self.finish_lock();
+            let cells = piece.cells();
+            self.lock_cells(cells);
         }
         locked
     }
@@ -70,17 +78,13 @@ impl Game {
         }
     }
 
-    fn finish_lock(&mut self) {
-        let cells = self
-            .active
-            .take()
-            .expect("panic! no active piece to lock")
-            .cells();
+    pub(crate) fn lock_cells(&mut self, cells: [Point; 4]) {
         self.dead.merge(&cells);
 
         for cell in cells {
             if cell.y >= self.resources.config.height as i32 {
                 self.game_over = true;
+                self.active = None;
                 return;
             }
         }

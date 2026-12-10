@@ -1,7 +1,17 @@
-use std::{cell::RefCell, collections::VecDeque, path::Path, sync::Arc};
+use std::{
+    cell::RefCell,
+    collections::VecDeque,
+    path::Path,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use crate::game::{
-    Game, action::Action, board::DeadPiece, multiplayer::MultiplayerGame, piece::ActivePiece,
+    Game,
+    action::Action,
+    board::DeadPiece,
+    multiplayer::{Incoming, MultiplayerGame},
+    piece::ActivePiece,
     resources::Resources,
 };
 
@@ -73,6 +83,10 @@ pub trait BotStrategy {
     fn choose_move(&self, game: &Game, opponent: Option<&Game>) -> TetrisAction;
 
     fn observe_move(&mut self, _action: TetrisAction, _game: &Game) {}
+
+    fn observe_match(&mut self, action: TetrisAction, game: &MultiplayerGame, player: usize) {
+        self.observe_move(action, &game.games()[player]);
+    }
 }
 
 pub struct MatchBot<S> {
@@ -119,7 +133,7 @@ impl<S: BotStrategy> MultiPlayerBot for MatchBot<S> {
         assert_eq!(actions.len(), 2);
         self.game.step([actions[0].into(), actions[1].into()]);
         self.strategy
-            .observe_move(actions[self.player], &self.game.games()[self.player]);
+            .observe_match(actions[self.player], &self.game, self.player);
     }
 }
 
@@ -138,36 +152,45 @@ impl BotStrategy for HardDrop {
     }
 }
 
-pub struct GreedyDrop;
+pub struct GreedyDrop {
+    actions: RefCell<VecDeque<TetrisAction>>,
+    incoming: Incoming,
+}
 
 impl BotStrategy for GreedyDrop {
-    fn new(_: &Resources) -> Self {
-        Self
+    fn new(resources: &Resources) -> Self {
+        Self {
+            actions: RefCell::new(VecDeque::new()),
+            incoming: Incoming::new(resources.config.random_seed),
+        }
     }
 
     fn choose_move(&self, game: &Game, _: Option<&Game>) -> TetrisAction {
-        let Some(piece) = game.active() else {
+        if game.is_over() {
             return TetrisAction::E;
-        };
-        let board = game.dead();
-        let drop_score = |mut candidate: ActivePiece| {
-            candidate.hard_drop(board);
-            locked_score(&candidate, board).unwrap_or(i32::MAX)
-        };
-
-        let mut best = drop_score(piece.clone());
-        let mut action = TetrisAction::H;
-        for (dx, direction) in [(-1, TetrisAction::L), (1, TetrisAction::R)] {
-            let mut candidate = piece.clone();
-            while candidate.try_translate(dx, 0, board) {
-                let score = drop_score(candidate.clone());
-                if score < best {
-                    best = score;
-                    action = direction;
-                }
-            }
         }
-        action
+        let mut actions = self.actions.borrow_mut();
+        if actions.is_empty() {
+            let deadline = Instant::now() + Duration::from_millis(8);
+            *actions = search::versus_plan(game, &self.incoming, deadline).into();
+        }
+        actions[0]
+    }
+
+    fn observe_move(&mut self, action: TetrisAction, game: &Game) {
+        let actions = self.actions.get_mut();
+        if actions.pop_front() != Some(action) || game.is_over() {
+            actions.clear();
+        }
+    }
+
+    fn observe_match(&mut self, action: TetrisAction, game: &MultiplayerGame, player: usize) {
+        self.observe_move(action, &game.games()[player]);
+        let incoming = game.incoming(player);
+        if incoming.rows() > self.incoming.rows() {
+            self.actions.get_mut().clear();
+        }
+        self.incoming.clone_from(incoming);
     }
 }
 
