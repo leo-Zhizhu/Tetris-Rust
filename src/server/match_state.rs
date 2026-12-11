@@ -104,3 +104,24 @@ impl Match {
         format!("{}\n{}\n", self.trace[0], self.trace[1])
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn both_players_top_out_on_the_twelfth_hard_drop() {
+        let mut game = Match::new(&Resources::load(Path::new("resources")), 20);
+        let drops = [TetrisAction::H; 2];
+        for _ in 0..11 {
+            assert!(game.step(drops).1.is_none());
+        }
+        let (frame, end) = game.step(drops);
+        assert_eq!(frame, "FRAME 11 H H\n");
+        let end = end.unwrap();
+        assert!(matches!(end.reason, EndReason::TopOut));
+        assert_eq!(end.outcome.message(0), "GAMEOVER DRAW\n");
+        assert_eq!(end.outcome.message(1), "GAMEOVER DRAW\n");
+    }
+}

@@ -117,9 +117,18 @@ impl GameConnection {
 
     pub fn play_bot(mut self, bot: &mut dyn MultiPlayerBot) -> io::Result<GameResult> {
         let mut tick = 0;
+        let mut write_closed = false;
         bot.observe_network(self.started_at, round_trip_time(self.stream.get_ref()));
         loop {
-            write_line(self.stream.get_mut(), &input_message(bot.get_move()))?;
+            if !write_closed
+                && let Err(error) = write_line(self.stream.get_mut(), &input_message(bot.get_move()))
+            {
+                match error.kind() {
+                    // The final FRAME and GAMEOVER may already be in the read buffer.
+                    io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset => write_closed = true,
+                    _ => return Err(error),
+                }
+            }
 
             let line = read_line(&mut self.stream)?;
             let received_at = Instant::now();
@@ -135,5 +144,32 @@ impl GameConnection {
                 GameMessage::Over(result) => return Ok(result),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bot::HardDropBot;
+    use std::{
+        io::Write,
+        net::{Shutdown, TcpListener},
+        path::Path,
+    };
+
+    #[test]
+    fn reads_buffered_draw_after_broken_pipe() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = Client::connect(&listener.local_addr().unwrap().to_string()).unwrap();
+        let (mut server, _) = listener.accept().unwrap();
+        server
+            .write_all(b"QUEUING\nGAME_START 0 1\nFRAME 0 E E\nGAMEOVER DRAW\n")
+            .unwrap();
+        server.shutdown(Shutdown::Write).unwrap();
+
+        let game = client.matchmake("alice").unwrap();
+        game.stream.get_ref().shutdown(Shutdown::Write).unwrap();
+        let bot = HardDropBot::new(Path::new("resources"));
+        assert_eq!(game.play(bot).unwrap(), GameResult::Draw);
     }
 }

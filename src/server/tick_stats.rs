@@ -27,3 +27,19 @@ impl TickStats {
         text
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn intervals_and_lateness_are_in_microseconds() {
+        let start = Instant::now();
+        let mut stats = TickStats::default();
+        for ms in [0, 17, 32] {
+            stats.record(start + Duration::from_millis(ms));
+        }
+        assert_eq!(stats.text(), "1 17000 333\n2 15000 -1333\n");
+    }
+}

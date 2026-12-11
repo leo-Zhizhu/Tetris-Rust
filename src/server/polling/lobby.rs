@@ -23,12 +23,8 @@ use super::{
 
 const LISTENER: Token = Token(0);
 
-struct Peer {
-    connection: Connection,
-}
-
 struct Lobby {
-    peers: HashMap<Token, Peer>,
+    peers: HashMap<Token, Connection>,
     waiting: Matchmaker<Token>,
     busy: HashSet<String>,
     board: Leaderboard,
@@ -37,7 +33,7 @@ struct Lobby {
 }
 
 impl Lobby {
-    fn command(&mut self, token: Token, peer: &mut Peer, line: &str) {
+    fn command(&mut self, token: Token, peer: &mut Connection, line: &str) {
         let reply = match parse_lobby_command(line) {
             Some(LobbyCommand::Register(name)) => {
                 if self.board.register(name).is_ok() {
@@ -47,7 +43,7 @@ impl Lobby {
                 }
             }
             Some(LobbyCommand::Leaderboard) => {
-                peer.connection.queue(&self.board.response());
+                peer.queue(&self.board.response());
                 return;
             }
             Some(LobbyCommand::Matchmake(name))
@@ -64,8 +60,8 @@ impl Lobby {
             }
             _ => ERR,
         };
-        peer.connection.queue(reply);
-        peer.connection.queue("\n");
+        peer.queue(reply);
+        peer.queue("\n");
     }
 
     fn record_match(&mut self, info: &MatchInfo, end: Option<MatchEnd>) {
@@ -81,9 +77,13 @@ impl Lobby {
         }
     }
 
-    fn detach(&mut self, ticket: &Ticket<Token>, registry: &mio::Registry) -> io::Result<Peer> {
+    fn detach(
+        &mut self,
+        ticket: &Ticket<Token>,
+        registry: &mio::Registry,
+    ) -> io::Result<Connection> {
         let mut peer = self.peers.remove(&ticket.peer).unwrap();
-        if let Err(error) = peer.connection.deregister(registry) {
+        if let Err(error) = peer.deregister(registry) {
             self.busy.remove(&ticket.name);
             return Err(error);
         }
@@ -93,11 +93,11 @@ impl Lobby {
     fn restore_peer(
         &mut self,
         ticket: Ticket<Token>,
-        mut peer: Peer,
+        mut peer: Connection,
         registry: &mio::Registry,
         now: Instant,
     ) {
-        if peer.connection.register(registry, ticket.peer).is_ok() {
+        if peer.register(registry, ticket.peer).is_ok() {
             self.peers.insert(ticket.peer, peer);
             self.waiting.restore(ticket, now);
         } else {
@@ -180,7 +180,7 @@ pub(in crate::server) fn run_lobby<W: MatchWorkers>(
                             next_peer += 1;
                             if let Ok(mut connection) = Connection::new(socket) {
                                 if connection.register(poll.registry(), token).is_ok() {
-                                    lobby.peers.insert(token, Peer { connection });
+                                    lobby.peers.insert(token, connection);
                                 }
                             }
                         }
@@ -200,19 +200,19 @@ pub(in crate::server) fn run_lobby<W: MatchWorkers>(
                 continue;
             };
             let lines = if event.is_readable() || event.is_read_closed() || event.is_error() {
-                peer.connection.read_lines()
+                peer.read_lines()
             } else {
                 Ok(Vec::new())
             };
             if let Ok(lines) = lines {
                 for line in lines {
                     lobby.command(token, &mut peer, &line);
-                    if peer.connection.pending_bytes() > 1024 * 1024 {
+                    if peer.pending_bytes() > 1024 * 1024 {
                         break;
                     }
                 }
-                if peer.connection.pending_bytes() <= 1024 * 1024
-                    && peer.connection.flush(poll.registry(), token).is_ok()
+                if peer.pending_bytes() <= 1024 * 1024
+                    && peer.flush(poll.registry(), token).is_ok()
                 {
                     lobby.peers.insert(token, peer);
                     continue;
@@ -246,9 +246,7 @@ pub(in crate::server) fn run_lobby<W: MatchWorkers>(
             next_game += 1;
             let files = options.files(&id);
             let info = MatchInfo::new(id, [first_ticket, second_ticket], now);
-            if let Err(error) =
-                workers.start_match([first.connection, second.connection], &info, files)
-            {
+            if let Err(error) = workers.start_match([first, second], &info, files) {
                 eprintln!("could not start match: {error}");
                 lobby.record_match(&info, None);
             }
